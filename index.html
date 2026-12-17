@@ -195,7 +195,7 @@ tr.dayhdr td{background:linear-gradient(90deg,rgba(225,6,0,.22),rgba(225,6,0,.04
 .agnome{font-weight:800;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .agside{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .agdet{padding:4px 12px 14px 52px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.05);border-radius:0 0 10px 10px;margin-bottom:4px}
-.ufb{flex:none;width:32px;text-align:center;font-size:10.5px;font-weight:800;padding:4px 0;border-radius:7px;background:rgba(255,255,255,.07);border:1px solid var(--line2)}
+.ufb{flex:none;width:40px;text-align:center;font-size:13px;font-weight:800;padding:6px 0;border-radius:8px;color:#fff;background:rgba(225,6,0,.22);border:1px solid rgba(225,6,0,.55)}
 .pill{font-size:11px;font-weight:800;padding:4px 10px;border-radius:20px;white-space:nowrap}
 .p-ok{background:rgba(61,220,132,.13);color:var(--grn);border:1px solid rgba(61,220,132,.35)}
 .p-warn{background:rgba(255,176,32,.13);color:var(--amber);border:1px solid rgba(255,176,32,.35)}
@@ -204,13 +204,25 @@ tr.dayhdr td{background:linear-gradient(90deg,rgba(225,6,0,.22),rgba(225,6,0,.04
 @media(max-width:700px){ .agrow{flex-wrap:wrap} .agside{width:100%;justify-content:flex-start;padding-left:42px} .agdet{padding-left:12px} .agnome{white-space:normal} }
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.ini{max-width:620px;margin:0 auto;padding:7vh 0 20px}
+.ini.entra>*{animation:iniEntra .7s ease both}.ini.entra>*:nth-child(2){animation-delay:.12s}.ini.entra>*:nth-child(3){animation-delay:.24s}.ini.entra>*:nth-child(4){animation-delay:.36s}.ini.entra>*:nth-child(5){animation-delay:.48s}
+@keyframes iniEntra{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.ini.entra>*{animation:none}}
+.ini h1{font-size:32px;font-weight:800;letter-spacing:-.8px;margin:0 0 6px}
+.inimes{padding:20px 22px;cursor:pointer;margin:0 0 12px;display:block;width:100%;text-align:left;font:inherit;color:inherit}.inimes:hover{border-color:rgba(255,255,255,.28)}
+.inimes .prog{max-width:none;margin:12px 0 0}
+.iniprox{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:26px 0 30px}
+.iniprox .btn{padding:13px 22px;font-size:14.5px}
+.inilinks{display:flex;gap:26px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:18px}
+.inilinks button{background:none;border:none;padding:4px 0;font:inherit;font-size:13px;color:var(--mut);cursor:pointer}.inilinks button:hover{color:var(--txt)}
+@media(max-width:700px){.ini{padding:3vh 6px 10px}.ini h1{font-size:26px}.iniprox .btn{width:100%}}
 </style>
 </head>
 <body>
 <canvas id="bg"></canvas>
 <div class="subbar"><span></span><span></span><span></span><span></span></div>
 <header>
-  <img class="logo-img" src="" id="logoTopo" alt="ILED Produções">
+  <img class="logo-img" src="" id="logoTopo" alt="ILED Produções" title="Voltar ao início" style="cursor:pointer" onclick="goTab('inicio')">
   <div class="hcenter">
     <div class="htitle">WHATSAPP EVENTOS · ILED</div>
     <div class="hsub">Jornadas das equipes por evento · DP</div>
@@ -230,7 +242,7 @@ tr.dayhdr td{background:linear-gradient(90deg,rgba(225,6,0,.22),rgba(225,6,0,.04
 var APELIDOS_PADRAO = 'Igor = Igo\nLéo = Leonardo\nRepert = Rupert';
 var STORE = { eventos:[], marcas:[], financeiro:[], fotos:[], colaboradores:[], agendas:{}, meses:{}, fechamentos:[], apelidos:APELIDOS_PADRAO, horaBase:'digitada', visao:'dia' };
 var AGENDA_MES=null, BUSCA_A='', AG_TODOS=false;
-var TAB='agenda', FILTRO_EV='todos', BUSCA='', BUSCA_C='', SO_CONFERIR=false, VER='todas';
+var TAB='inicio', FILTRO_EV='todos', BUSCA='', BUSCA_C='', SO_CONFERIR=false, VER='todas';
 var DATEFMT = 'auto'; // 'auto' | 'br' | 'us'
 var FMT_ATUAL = 'br';
 var ULTIMAS = []; // últimas jornadas renderizadas (para edição inline)
@@ -748,7 +760,7 @@ function importarConversa(nomeEvento, texto, arquivos, agendaRef, eventoId, lote
         if(url){ STORE.fotos.push({ id:uid(), eventoId:evento.id, filename:a.filename, sender:a.sender, date:a.date, url:url, marcado:false, nota:'' }); }
       });
     }
-    if(lote){ var jl=montarJornadas(marcas); lote.fim({id:evento.id, nome:evento.nome, n:jl.length, pend:jl.filter(function(r){return r.alertas.length;}).length, fora:jaFechadas}); return; }
+    if(lote){ var jl=montarJornadas(marcas); lote.fim({id:evento.id, nome:tituloEv(evento), n:jl.length, pend:jl.filter(function(r){return r.alertas.length;}).length, fora:jaFechadas}); return; }
     salvar();
     FILTRO_EV = evento.id;
     pendingFiles=[];
@@ -762,7 +774,7 @@ function importarConversa(nomeEvento, texto, arquivos, agendaRef, eventoId, lote
       if(fora) alert('⚠ Atenção: '+fora+' registro(s) ficaram com data fora do período do evento na planilha ('+fmtDia(aeChk.inicio)+' a '+fmtDia(aeChk.fim)+'). Confira se a conversa é do grupo certo.');
     }
     var compl = jor.filter(function(r){return r.entrada&&r.saida;}).length;
-    alert('Pronto! "'+evento.nome+'": '+compl+' jornada(s) completa(s)'+'.\n'+(jaFechadas?'🔒 '+jaFechadas+' registro(s) até '+fmtDT(corte.ate)+' ficaram de fora: já estão no fechamento de '+fmtMesCurto(corte.mes)+'.\n':'')+(function(){var n=jor.filter(function(r){return r.alertas.length;}).length; return n? n+' linha(s) marcada(s) pra conferir — use o filtro "Só o que precisa conferir".' : 'Nenhuma linha precisou de conferência.';})()+'\nData lida como '+(FMT_ATUAL==='us'?'mês/dia (celular em inglês)':'dia/mês')+'.');
+    alert('Pronto! "'+tituloEv(evento)+'": '+compl+' jornada(s) completa(s)'+'.\n'+(jaFechadas?'🔒 '+jaFechadas+' registro(s) até '+fmtDT(corte.ate)+' ficaram de fora: já estão no fechamento de '+fmtMesCurto(corte.mes)+'.\n':'')+(function(){var n=jor.filter(function(r){return r.alertas.length;}).length; return n? n+' linha(s) marcada(s) pra conferir — use o filtro "Só o que precisa conferir".' : 'Nenhuma linha precisou de conferência.';})()+'\nData lida como '+(FMT_ATUAL==='us'?'mês/dia (celular em inglês)':'dia/mês')+'.');
   }
 
   var zipFiles = pendingFiles.filter(function(f){return /\.zip$/i.test(f.name);});
@@ -1022,6 +1034,41 @@ function faltasEscala(eventoId, rows){
   }).filter(function(x){return x.nomes.length;});
 }
 function faseDoDia(ae, dia){ return ae ? (ae.dias[dia]||'') : ''; }
+
+// ---------- Início: como está o mês e qual é o próximo passo ----------
+var INI_VISTO=false, INI_SYNC=false;
+function abrirMesAgenda(m, filtro){ AGENDA_MES=m; AG_FILTRO=filtro||'todos'; AG_EXP=null; BUSCA_A=''; goTab('agenda'); }
+function renderInicio(){
+  var hr=new Date().getHours(), oi=hr<12?'Bom dia':(hr<18?'Boa tarde':'Boa noite');
+  var hoje=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
+  var meses=Object.keys(STORE.agendas||{}).sort(), abertos=meses.filter(function(m){return !mesFinalizado(m);});
+  function cap(t){ return t.charAt(0).toUpperCase()+t.slice(1); }
+  function conta(m){
+    var ag=STORE.agendas[m], c={tot:0,fech:0,afazer:0,pend:0,pronto:0};
+    ag.eventos.forEach(function(e){ if(!e.nPessoas) return; c.tot++; var s=situacaoEvento(ag,e); if(s.st==='fechado') c.fech++; else if(s.st==='afazer') c.afazer++; else if(s.pend||!s.jor.length) c.pend++; else c.pronto++; });
+    return c;
+  }
+  function ev(n){ return n===1?'1 evento':n+' eventos'; }
+  var h='<div class="ini'+(INI_VISTO?'':' entra')+'"><div style="margin-bottom:28px"><h1>'+oi+', Mirthes</h1><div class="muted" style="font-size:14px">'+cap(hoje)+'</div></div>';
+  INI_VISTO=true;
+  h+='<input type="file" id="upPlan" accept=".xlsx,.xls" style="display:none" onchange="lerPlanilhaMes(this.files);this.value=\'\'">';
+  var upl="document.getElementById('upPlan').click()", frase, rot, acao;
+  if(!meses.length && SB_USER && !INI_SYNC) return h+'<div class="muted" style="font-size:15px">Buscando seus dados na nuvem…</div></div>';
+  if(!meses.length){ frase='Para começar, escolha a planilha do mês.'; rot='Subir planilha'; acao=upl; }
+  else if(!abertos.length){ var u=meses[meses.length-1], px=MESES_NOME[+mesSeguinte(u).slice(5)-1]; frase=cap(MESES_NOME[+u.slice(5)-1])+' está finalizado. Tudo em dia!'; rot='Abrir '+px; acao=upl; }
+  else {
+    h+='<div>'+abertos.map(function(m){ var c=conta(m), p=c.tot?Math.round(c.fech*100/c.tot):0;
+      return '<button class="card inimes" onclick="abrirMesAgenda(\''+m+'\')"><span class="flex" style="justify-content:space-between"><b style="font-size:16px">'+cap(MESES_NOME[+m.slice(5)-1])+'</b><span class="muted" style="font-size:13px">'+c.fech+' de '+ev(c.tot)+' fechados</span></span><span class="prog" style="display:block"><div style="width:'+p+'%"></div></span></button>'; }).join('')+'</div>';
+    var m0=abertos[0], c0=conta(m0), n0=MESES_NOME[+m0.slice(5)-1];
+    if(c0.pend){ frase=(c0.pend===1?'1 evento de '+n0+' tem':c0.pend+' eventos de '+n0+' têm')+' horários para conferir.'; rot='Conferir'; acao="abrirMesAgenda('"+m0+"','conferencia')"; }
+    else if(c0.pronto){ frase=(c0.pronto===1?'1 evento de '+n0+' já pode ser fechado.':c0.pronto+' eventos de '+n0+' já podem ser fechados.'); rot='Ver e fechar'; acao="abrirMesAgenda('"+m0+"','conferencia')"; }
+    else if(c0.afazer){ frase=(c0.afazer===1?'Falta a conversa de 1 evento de '+n0+'.':'Faltam as conversas de '+c0.afazer+' eventos de '+n0+'.'); rot='Subir conversas'; acao="abrirMesAgenda('"+m0+"');abrirLote()"; }
+    else { frase='Todos os eventos de '+n0+' estão fechados.'; rot='Finalizar '+n0; acao="abrirMesAgenda('"+m0+"');abrirFinalizarMes('"+m0+"')"; }
+  }
+  h+='<div class="iniprox"><span style="font-size:15px">'+frase+'</span><button class="btn" onclick="'+acao+'">'+rot+'</button></div>';
+  h+=avisoBanco();
+  return h+'<div class="inilinks">'+[['agenda','Agenda do mês'],['horarios','Jornadas'],['colaboradores','Colaboradores'],['banco','Banco de dados']].map(function(l){ return '<button onclick="goTab(\''+l[0]+'\')">'+l[1]+'</button>'; }).join('')+'</div></div>';
+}
 
 // ---------- Agenda do mês (visual limpo: 1 linha por evento) ----------
 var AG_EXP=null, AG_FILTRO='todos';
@@ -1293,10 +1340,10 @@ function fecharEvento(evId, opts){
   var nRess=jornadas.filter(function(j){return j.situacao!=='ok';}).length;
   var mes=mesCompetencia(ev, rows);
   var dias=jornadas.map(function(j){return j.dia;}).sort();
-  var resumo='Fechar "'+ev.nome+'"\n\nCompetência: '+MESES_NOME[+mes.slice(5)-1]+'/'+mes.slice(0,4)+'\n'+jornadas.length+' jornadas · '+Object.keys(pes).length+' pessoas · '+fmtDuracao(totMin*60000)+' trabalhadas\n\n🔒 Depois de fechado, NADA deste evento pode ser alterado — nem reimportando a conversa ou a planilha. Só será possível incluir ADENDOS (observação ou jornada esquecida), que ficam registrados com data e hora.\n\nConfirmar o fechamento?';
+  var resumo='Fechar "'+tituloEv(ev)+'"\n\nCompetência: '+MESES_NOME[+mes.slice(5)-1]+'/'+mes.slice(0,4)+'\n'+jornadas.length+' jornadas · '+Object.keys(pes).length+' pessoas · '+fmtDuracao(totMin*60000)+' trabalhadas\n\n🔒 Depois de fechado, NADA deste evento pode ser alterado — nem reimportando a conversa ou a planilha. Só será possível incluir ADENDOS (observação ou jornada esquecida), que ficam registrados com data e hora.\n\nConfirmar o fechamento?';
   if(nRess || opts.geral) resumo=resumo.replace('\n\n🔒','\n\n⚠ Fechamento COM OBSERVAÇÕES: '+nRess+' jornada(s) com ressalva/incompleta(s)'+(faltasPend.length?' e '+faltasPend.reduce(function(s,x){return s+x.nomes.length;},0)+' escalado(s) sem registro':'')+' — as observações ficam gravadas no fechamento.\n\n🔒');
   if(!confirm(resumo)){ salvar(); render(); return; }
-  var f={ id:uuid(), versao_app:1, mes:mes, evento_ref:ev.agendaRef||null, evento_id:ev.id, evento_nome:ev.nome,
+  var f={ id:uuid(), versao_app:1, mes:mes, evento_ref:ev.agendaRef||null, evento_id:ev.id, evento_nome:tituloEv(ev),
     uf:ae?ae.uf:'', inicio:dias[0], fim:dias[dias.length-1], fechado_em:new Date().toISOString(), fechado_por:quemSou(),
     jornadas:jornadas, escalados_sem_registro: faltasPend.map(function(x){ var obs={}; x.nomes.forEach(function(n){ var o=(opts.notasFaltas||{})[x.dia+'|'+n]; if(o) obs[n]=o; }); return {dia:x.dia, fase:x.fase, nomes:x.nomes, observacoes:obs}; }),
     observacao_geral: opts.geral||'', ressalvas: nRess + faltasPend.reduce(function(s,x){return s+x.nomes.length;},0),
@@ -1326,7 +1373,7 @@ function abrirRessalvas(evId){
   RESS={evId:evId, itens:itens, falt:falt};
   var fx=document.getElementById('ressOv'); if(fx) fx.remove();
   var h='<div class="modal" id="ressOv"><div class="card" style="max-width:780px">'
-    +'<div class="section-title" style="font-size:16px">🔒 Fechar "'+esc(ev.nome)+'" com observações</div>'
+    +'<div class="section-title" style="font-size:16px">🔒 Fechar "'+esc(tituloEv(ev))+'" com observações</div>'
     +'<div class="muted" style="font-size:12px;line-height:1.55;margin-bottom:14px">Este evento ainda tem pendências. Você pode <b style="color:var(--txt)">voltar e resolver</b>, ou <b style="color:var(--txt)">fechar assim mesmo</b> registrando o motivo. Tudo o que escrever aqui fica gravado no fechamento (no banco de dados e no PDF) e o evento não fica mais pendente.</div>';
   if(itens.length){
     h+='<div style="font-weight:800;font-size:12.5px;margin:6px 0 8px">⚠ Jornadas com pendência ('+itens.length+')</div>';
@@ -1383,7 +1430,7 @@ function salvarAdendo(fid){
     var ms=s-e;
     a.dados={dia:de, nome:c?c.nome:nome, colaborador_id:c?c.id:null, equipe:c?equipeDe(c):'', entrada:e.toISOString(), saida:s.toISOString(), duracao_min:Math.round(ms/60000), acima_12h_min:Math.max(0,Math.round((ms-12*3600000)/60000))};
   }
-  if(!confirm('Gravar este adendo no fechamento de "'+f.evento_nome+'"?\n\nAdendos também são permanentes (não podem ser apagados).')) return;
+  if(!confirm('Gravar este adendo no fechamento de "'+nomeFech(f)+'"?\n\nAdendos também são permanentes (não podem ser apagados).')) return;
   f.adendos=f.adendos||[]; f.adendos.push(a);
   salvar(); render();
   sincronizarBanco(true).then(function(ok){ toast(ok?'✓ Adendo gravado no banco de dados':'✓ Adendo salvo (envio ao banco pendente)'); });
@@ -1505,7 +1552,7 @@ function renderBancoBase(){
     else{
       var tot=achados.reduce(function(s,x){return s+(x.j.duracao_min||0);},0);
       h+='<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Mês</th><th>Evento</th><th>Nome</th><th>Entrada</th><th>Saída</th><th>Jornada</th><th>Origem</th></tr></thead><tbody>'
-        +achados.map(function(x){ return '<tr><td>'+fmtMesCurto(x.f.mes)+'</td><td><a href="#" style="color:var(--txt)" onclick="FECH_SEL=\''+x.f.id+'\';BANCO_MES=\''+x.f.mes+'\';render();return false">'+esc(x.f.evento_nome)+'</a></td><td><b>'+esc(x.j.nome)+'</b></td><td>'+(x.j.entrada?fmtDT(x.j.entrada):'—')+'</td><td>'+(x.j.saida?fmtDT(x.j.saida):'—')+'</td><td class="jorn">'+durTxt(x.j)+(x.j.observacao?'<div class="tag-dig" style="white-space:normal;color:#ffd27a">📝 '+esc(x.j.observacao)+'</div>':'')+'</td><td>'+(x.ad?'<span class="badge pend">adendo '+fmtData(x.ad.criado_em)+'</span>':'<span class="badge ok">fechamento</span>')+'</td></tr>'; }).join('')
+        +achados.map(function(x){ return '<tr><td>'+fmtMesCurto(x.f.mes)+'</td><td><a href="#" style="color:var(--txt)" onclick="FECH_SEL=\''+x.f.id+'\';BANCO_MES=\''+x.f.mes+'\';render();return false">'+esc(nomeFech(x.f))+'</a></td><td><b>'+esc(x.j.nome)+'</b></td><td>'+(x.j.entrada?fmtDT(x.j.entrada):'—')+'</td><td>'+(x.j.saida?fmtDT(x.j.saida):'—')+'</td><td class="jorn">'+durTxt(x.j)+(x.j.observacao?'<div class="tag-dig" style="white-space:normal;color:#ffd27a">📝 '+esc(x.j.observacao)+'</div>':'')+'</td><td>'+(x.ad?'<span class="badge pend">adendo '+fmtData(x.ad.criado_em)+'</span>':'<span class="badge ok">fechamento</span>')+'</td></tr>'; }).join('')
         +'<tr class="dayhdr"><td colspan="5">Total de '+achados.length+' jornada(s)</td><td colspan="2">'+fmtDuracao(tot*60000)+'</td></tr></tbody></table></div>';
     }
   }
@@ -1526,7 +1573,7 @@ function renderBancoBase(){
   h+='<div class="card"><div class="section-title">'+fmtMesCurto(BANCO_MES).toUpperCase()+' — eventos fechados <span class="n">'+doMes.length+'</span></div><div class="tablewrap"><table><thead><tr><th>Evento</th><th>Período</th><th>Fechado em</th><th>Pessoas</th><th>Jornadas</th><th>Total de horas</th><th>Adendos</th><th>Banco</th><th></th></tr></thead><tbody>';
   doMes.forEach(function(f){
     var t=totaisFech(f), sok=f.sync==='ok' && !(f.adendos||[]).some(function(a){return a.sync!=='ok';});
-    h+='<tr><td><b>'+esc(f.evento_nome)+'</b>'+(f.ressalvas?' <span class="badge pend" title="Fechado com observações">⚠ '+f.ressalvas+'</span>':'')+(f.tipo==='sem_conversa'?' <span class="badge" style="background:rgba(79,140,255,.14);color:#7aa8ff;border:1px solid rgba(79,140,255,.35)">sem conversa</span>':'')+'</td><td>'+fmtDia(f.inicio)+(f.fim!==f.inicio?' a '+fmtDia(f.fim):'')+'</td><td>'+fmtDT(f.fechado_em)+'</td><td>'+f.totais.pessoas+'</td><td>'+t.jornadas+'</td><td class="jorn">'+fmtDuracao(t.minutos*60000)+'</td>'
+    h+='<tr><td><b>'+esc(nomeFech(f))+'</b>'+(f.ressalvas?' <span class="badge pend" title="Fechado com observações">⚠ '+f.ressalvas+'</span>':'')+(f.tipo==='sem_conversa'?' <span class="badge" style="background:rgba(79,140,255,.14);color:#7aa8ff;border:1px solid rgba(79,140,255,.35)">sem conversa</span>':'')+'</td><td>'+fmtDia(f.inicio)+(f.fim!==f.inicio?' a '+fmtDia(f.fim):'')+'</td><td>'+fmtDT(f.fechado_em)+'</td><td>'+f.totais.pessoas+'</td><td>'+t.jornadas+'</td><td class="jorn">'+fmtDuracao(t.minutos*60000)+'</td>'
       +'<td>'+((f.adendos||[]).length?'<span class="badge pend">'+f.adendos.length+'</span>':'—')+'</td>'
       +'<td>'+(sok?'<span class="badge ok">☁ gravado</span>':'<span class="badge pend">pendente</span>')+'</td>'
       +'<td><div class="flex" style="gap:4px;flex-wrap:nowrap"><button class="btn ghost sm" onclick="FECH_SEL=\''+f.id+'\';render()">Abrir</button><button class="btn ghost sm" onclick="baixarFechamentoPDF(\''+f.id+'\')">📄</button></div></td></tr>';
@@ -1540,7 +1587,7 @@ function renderFechamentoDetalhe(f){
   var t=totaisFech(f);
   var h='<div class="card" style="border-top:3px solid var(--red)"><div class="flex" style="justify-content:space-between;align-items:flex-start">'
     +'<div><a href="#" class="muted" style="font-size:12px" onclick="FECH_SEL=null;render();return false">← voltar para '+fmtMesCurto(f.mes)+'</a>'
-    +'<div style="font-weight:800;font-size:17px;margin-top:6px">🔒 '+esc(f.evento_nome)+'</div>'
+    +'<div style="font-weight:800;font-size:17px;margin-top:6px">🔒 '+esc(nomeFech(f))+'</div>'
     +'<div class="muted" style="font-size:12px;margin-top:4px">Competência '+fmtMesCurto(f.mes)+' · '+fmtDia(f.inicio)+' a '+fmtDia(f.fim)+' · fechado em '+fmtDT(f.fechado_em)+' por '+esc(f.fechado_por||'')+'</div>'
     +(f.ressalvas?'<div style="margin-top:6px"><span class="badge pend">⚠ fechado com observações · '+f.ressalvas+' ressalva(s)</span></div>':'')
     +'<div class="muted" style="font-size:10.5px;margin-top:4px">Código de integridade: <code>'+esc((f.hash||'').slice(0,16))+'</code> · '+(f.sync==='ok'?'☁ gravado no banco':'⚠ envio ao banco pendente')+'</div></div>'
@@ -1592,7 +1639,7 @@ function baixarFechamentoPDF(fid){
   var doc=novoPDF(), C=PDF_COR, t=totaisFech(f);
   var cab=function(){ pdfCabecalho(doc,'Fechamento de Jornadas','Período: '+fmtDia(f.inicio)+'/'+f.inicio.slice(0,4)+' a '+fmtDia(f.fim)+'/'+f.fim.slice(0,4),'Fechado em '+fmtDT(f.fechado_em)); };
   cab();
-  pdfTitulo(doc, f.evento_nome.toUpperCase(), 'Competência '+fmtMesCurto(f.mes)+'  ·  '+f.totais.pessoas+' pessoa(s)  ·  '+t.jornadas+' jornada(s)  ·  código '+(f.hash||'').slice(0,12), 43);
+  pdfTitulo(doc, nomeFech(f).toUpperCase(), 'Competência '+fmtMesCurto(f.mes)+'  ·  '+f.totais.pessoas+' pessoa(s)  ·  '+t.jornadas+' jornada(s)  ·  código '+(f.hash||'').slice(0,12), 43);
   var body=[], dia=null;
   f.jornadas.forEach(function(j){
     if(j.dia!==dia){ dia=j.dia; var dd=f.jornadas.filter(function(x){return x.dia===dia;});
@@ -1627,7 +1674,7 @@ function baixarFechamentoPDF(fid){
   pdfQuadroTotal(doc, [['Jornadas completas', t.jornadas]].concat(f.totais.incompletas?[['Jornadas incompletas (sem registro)', f.totais.incompletas]]:[]).concat([['Jornadas acima de 12h', f.totais.acima_12h], ['Horas além de 12h (soma)', fmtDuracao(t.acima*60000), true], ['Adendos', (f.adendos||[]).length, false, true]]).concat(f.ressalvas?[['Ressalvas registradas', f.ressalvas, false, true]]:[]),
     'TOTAL DE HORAS', fmtDuracao(t.minutos*60000), 'registro fechado e imutável · inclui jornadas de adendos');
   pdfRodape(doc);
-  doc.save(('fechamento_'+f.mes+'_'+f.evento_nome).replace(/[^\wÀ-ú-]+/g,'_')+'.pdf');
+  doc.save(('fechamento_'+f.mes+'_'+nomeFech(f)).replace(/[^\wÀ-ú-]+/g,'_')+'.pdf');
 }
 function baixarMesExcel(mes){
   if(typeof XLSX==='undefined'){ alert('Não consegui carregar o gerador de Excel (sem internet?).'); return; }
@@ -1637,11 +1684,11 @@ function baixarMesExcel(mes){
   var pes={};
   fs.forEach(function(f){
     f.jornadas.forEach(function(j){ var ob=[]; if((j.pendencias||[]).length) ob.push('Pendência: '+j.pendencias.join(' / ')); if(j.observacao) ob.push('Obs.: '+j.observacao); if(j.duvida) ob.push('Dúvida: '+j.duvida+(j.resposta?' -> '+j.resposta:''));
-      a.push([fmtMesCurto(mes), f.evento_nome, fmtData(j.dia+'T12:00:00'), j.fase, j.nome, j.equipe, j.entrada?fmtDT(j.entrada):'sem registro', j.saida?fmtDT(j.saida):'sem registro', j.duracao_min==null?'incompleta':dur(j.duracao_min), j.acima_12h_min?dur(j.acima_12h_min):'', j.situacao==='com_ressalva'?'Fechamento (com ressalva)':(j.situacao==='incompleta'?'Fechamento (incompleta)':'Fechamento'), ob.join(' | '), fmtDT(f.fechado_em)]);
-      var k=chaveNome(j.nome); var p=pes[k]=pes[k]||{nome:j.nome, equipe:j.equipe, n:0, min:0, exc:0, ev:{}}; p.n++; p.min+=(j.duracao_min||0); p.exc+=j.acima_12h_min; p.ev[f.evento_nome]=1; });
+      a.push([fmtMesCurto(mes), nomeFech(f), fmtData(j.dia+'T12:00:00'), j.fase, j.nome, j.equipe, j.entrada?fmtDT(j.entrada):'sem registro', j.saida?fmtDT(j.saida):'sem registro', j.duracao_min==null?'incompleta':dur(j.duracao_min), j.acima_12h_min?dur(j.acima_12h_min):'', j.situacao==='com_ressalva'?'Fechamento (com ressalva)':(j.situacao==='incompleta'?'Fechamento (incompleta)':'Fechamento'), ob.join(' | '), fmtDT(f.fechado_em)]);
+      var k=chaveNome(j.nome); var p=pes[k]=pes[k]||{nome:j.nome, equipe:j.equipe, n:0, min:0, exc:0, ev:{}}; p.n++; p.min+=(j.duracao_min||0); p.exc+=j.acima_12h_min; p.ev[nomeFech(f)]=1; });
     (f.adendos||[]).forEach(function(ad){ if(ad.tipo!=='jornada'||!ad.dados) return; var j=ad.dados;
-      a.push([fmtMesCurto(mes), f.evento_nome, fmtData(j.dia+'T12:00:00'), '', j.nome, j.equipe, fmtDT(j.entrada), fmtDT(j.saida), dur(j.duracao_min), j.acima_12h_min?dur(j.acima_12h_min):'', 'Adendo '+fmtDT(ad.criado_em), ad.texto, fmtDT(f.fechado_em)]);
-      var k=chaveNome(j.nome); var p=pes[k]=pes[k]||{nome:j.nome, equipe:j.equipe, n:0, min:0, exc:0, ev:{}}; p.n++; p.min+=j.duracao_min; p.exc+=j.acima_12h_min; p.ev[f.evento_nome]=1; });
+      a.push([fmtMesCurto(mes), nomeFech(f), fmtData(j.dia+'T12:00:00'), '', j.nome, j.equipe, fmtDT(j.entrada), fmtDT(j.saida), dur(j.duracao_min), j.acima_12h_min?dur(j.acima_12h_min):'', 'Adendo '+fmtDT(ad.criado_em), ad.texto, fmtDT(f.fechado_em)]);
+      var k=chaveNome(j.nome); var p=pes[k]=pes[k]||{nome:j.nome, equipe:j.equipe, n:0, min:0, exc:0, ev:{}}; p.n++; p.min+=j.duracao_min; p.exc+=j.acima_12h_min; p.ev[nomeFech(f)]=1; });
   });
   var wb=XLSX.utils.book_new(), ws=XLSX.utils.aoa_to_sheet(a);
   ws['!cols']=[12,30,11,20,26,18,16,16,9,10,18,40,16].map(function(w){return {wch:w};}); ws['!autofilter']={ref:'A1:M'+a.length};
@@ -1651,7 +1698,7 @@ function baixarMesExcel(mes){
   var w2=XLSX.utils.aoa_to_sheet(b); w2['!cols']=[{wch:28},{wch:18},{wch:50},{wch:9},{wch:14},{wch:16}];
   XLSX.utils.book_append_sheet(wb, w2, 'Total por pessoa');
   var c=[['Evento','Período','Fechamento','Fechado em','Pessoas','Jornadas','Total de horas','Adendos','Ressalvas','Observação geral','Código']];
-  fs.forEach(function(f){ var t=totaisFech(f); c.push([f.evento_nome, fmtDia(f.inicio)+' a '+fmtDia(f.fim), f.tipo==='sem_conversa'?'Sem conversa (escala)':(f.ressalvas?'Com observações':'Normal'), fmtDT(f.fechado_em), f.totais.pessoas, t.jornadas, dur(t.minutos), (f.adendos||[]).length, f.ressalvas||0, f.observacao_geral||'', (f.hash||'').slice(0,16)]); });
+  fs.forEach(function(f){ var t=totaisFech(f); c.push([nomeFech(f), fmtDia(f.inicio)+' a '+fmtDia(f.fim), f.tipo==='sem_conversa'?'Sem conversa (escala)':(f.ressalvas?'Com observações':'Normal'), fmtDT(f.fechado_em), f.totais.pessoas, t.jornadas, dur(t.minutos), (f.adendos||[]).length, f.ressalvas||0, f.observacao_geral||'', (f.hash||'').slice(0,16)]); });
   var w3=XLSX.utils.aoa_to_sheet(c); w3['!cols']=[{wch:32},{wch:14},{wch:20},{wch:16},{wch:9},{wch:9},{wch:14},{wch:9},{wch:10},{wch:50},{wch:18}];
   XLSX.utils.book_append_sheet(wb, w3, 'Eventos do mês');
   salvarXlsx(wb, 'fechamentos_'+mes+'.xlsx');
@@ -1750,7 +1797,7 @@ function pingBanco(){ try{ var cl=sbCliente(); if(cl && cl.rpc) cl.rpc('wa_ping'
 function iniciarNuvem(){
   if(NUVEM_ON) return; NUVEM_ON=true;
   fecharLogin(); atualizarSelo(); pingBanco();
-  puxarEstado().then(function(){ return sincronizarBanco(true); }).then(function(){ render(); atualizarSelo(); }).then(function(){ return iniciarPasta(); });
+  puxarEstado().then(function(){ INI_SYNC=true; return sincronizarBanco(true); }).then(function(){ render(); atualizarSelo(); }).then(function(){ return iniciarPasta(); });
   // a cada 1 minuto confere se outro aparelho mudou algo (só quando não há nada pendente aqui)
   setInterval(function(){ if(!SB_USER || document.hidden) return; if(!metaEstado().sujo) puxarEstado(); else if(ESTADO_STATUS==='erro') puxarEstado().then(function(ok){ if(ok) sincronizarBanco(true); }); }, 60000);
   setInterval(pingBanco, 3600000); // enquanto o programa estiver aberto, toca o banco de hora em hora
@@ -1836,7 +1883,7 @@ function baixarRelatorioDiretoria(mes){
   var MAX=16, mostra=evs.length>MAX ? evs.slice().sort(function(a,b){return totaisFech(b).minutos-totaisFech(a).minutos;}).slice(0,MAX-1).sort(function(a,b){return a.inicio<b.inicio?-1:1;}) : evs;
   var body=mostra.map(function(f){ var t=totaisFech(f);
     var sit=f.tipo==='sem_conversa'?'Sem conversa':(f.ressalvas?'Com observações':'Normal');
-    return [f.evento_nome, fmtDia(f.inicio)+(f.fim!==f.inicio?' a '+fmtDia(f.fim):''), {content:String(f.totais.pessoas),styles:{halign:'center'}}, {content:String(t.jornadas),styles:{halign:'center'}},
+    return [nomeFech(f), fmtDia(f.inicio)+(f.fim!==f.inicio?' a '+fmtDia(f.fim):''), {content:String(f.totais.pessoas),styles:{halign:'center'}}, {content:String(t.jornadas),styles:{halign:'center'}},
       {content:f.tipo==='sem_conversa'&&!t.minutos?'—':fmtDuracao(t.minutos*60000),styles:{fontStyle:'bold',halign:'right'}}, {content:sit,styles:{textColor:f.ressalvas?C.verm:C.mut}}]; });
   if(evs.length>MAX){ var resto=evs.filter(function(f){return mostra.indexOf(f)<0;}); var rm=resto.reduce(function(s,f){return s+totaisFech(f).minutos;},0);
     body.push([{content:'+ '+resto.length+' outro(s) evento(s)',styles:{fontStyle:'italic',textColor:C.mut}},'','','',{content:fmtDuracao(rm*60000),styles:{halign:'right'}},'']); }
@@ -1857,7 +1904,7 @@ function baixarRelatorioDiretoria(mes){
     columnStyles:{0:{cellWidth:'auto'},1:{cellWidth:16},2:{cellWidth:20}}});
   var yTop=doc.lastAutoTable.finalY;
   var pts=[];
-  if(D.abertos.length) pts.push(['Eventos ainda não fechados ('+D.abertos.length+')', D.abertos.slice(0,6).map(function(e){return e.nome;}).join(', ')+(D.abertos.length>6?'…':'')]);
+  if(D.abertos.length) pts.push(['Eventos ainda não fechados ('+D.abertos.length+')', D.abertos.slice(0,6).map(function(e){return e.titulo;}).join(', ')+(D.abertos.length>6?'…':'')]);
   if(D.acima) pts.push(['Jornadas acima de 12h: '+D.acima, 'Somam '+fmtDuracao(D.exc*60000)+' além das 12h.']);
   if(D.ress) pts.push(['Fechamentos com observações: '+D.ress+' ressalva(s)', 'Registros sem horário no grupo ou com horário duvidoso, justificados no fechamento.']);
   if(D.incompl) pts.push(['Jornadas sem registro completo: '+D.incompl, 'Não entram no total de horas.']);
@@ -2075,7 +2122,7 @@ function renderExport(){
   var h='<div class="modal" id="expModal" onclick="if(event.target.id===\'expModal\')fecharExportar()"><div class="card">'
     +'<div class="section-title" style="font-size:16px">⬇ Baixar relatório de jornadas</div>'
     +'<label class="fl">Evento<select onchange="setExp(\'ev\',this.value)"><option value="todos">Todos os eventos</option>'
-      +STORE.eventos.map(function(e){return '<option value="'+e.id+'"'+(EXP.ev===e.id?' selected':'')+'>'+esc(e.nome)+'</option>';}).join('')+'</select></label>'
+      +STORE.eventos.map(function(e){return '<option value="'+e.id+'"'+(EXP.ev===e.id?' selected':'')+'>'+esc(tituloEv(e))+'</option>';}).join('')+'</select></label>'
     +'<div style="font-size:11px;color:var(--mut);font-weight:600">Dias (pelo dia de entrada) · <a href="#" style="color:var(--mut)" onclick="marcarDias(true);return false">todos</a> · <a href="#" style="color:var(--mut)" onclick="marcarDias(false);return false">nenhum</a></div>'
     +'<div class="diasbox dd">'+(lista.length?lista.map(function(d){
         var on=!EXP.dias || EXP.dias.indexOf(d)>=0;
@@ -2375,24 +2422,29 @@ function setDateFmt(v){ DATEFMT=v; }
 function goTab(t){ TAB=t; FIN_VOLTAR=null; fecharExportar(); render(); }
 
 /* ============ RENDER ============ */
-function nomeEvento(id){ var e=STORE.eventos.find(function(x){return x.id===id;}); return e?e.nome:'—'; }
+function nomeEvento(id){ var e=STORE.eventos.find(function(x){return x.id===id;}); return e?tituloEv(e):'—'; }
+// nome do evento sempre com a sigla do estado (vem da planilha, mesmo quando a conversa foi importada com outro nome)
+function tituloEv(ev){ var ae=acharAgendaEvento(ev.agendaRef); return ae ? ae.titulo : ev.nome; }
+function nomeFech(f){ var n=f.evento_nome||'', ae; if(/^[A-Z]{2}\s*-\s/.test(n)) return n; ae=acharAgendaEvento(f.evento_ref); var uf=f.uf||(ae?ae.uf:''); return uf ? uf+' - '+n : n; }
 function filtrar(arr){ return FILTRO_EV==='todos' ? arr : arr.filter(function(r){return r.eventoId===FILTRO_EV;}); }
 
 function render(){
-  document.getElementById('tabs').innerHTML = ['agenda','horarios','colaboradores','banco'].map(function(t){
-    var labels={agenda:'📆 Agenda do mês',banco:'🗄 Banco de dados',horarios:'Jornadas',colaboradores:'Colaboradores',financeiro:'Financeiro',fotos:'Comprovantes'};
+  document.getElementById('tabs').innerHTML = ['inicio','agenda','horarios','colaboradores','banco'].map(function(t){
+    var labels={inicio:'Início',agenda:'📆 Agenda do mês',banco:'🗄 Banco de dados',horarios:'Jornadas',colaboradores:'Colaboradores',financeiro:'Financeiro',fotos:'Comprovantes'};
     return '<button class="'+(TAB===t?'active':'')+'" onclick="goTab(\''+t+'\')">'+labels[t]+'</button>';
   }).join('');
 
   var sel=document.getElementById('evFiltro');
   sel.innerHTML = '<option value="todos">Todos os eventos</option>'+eventosEmAndamento().map(function(e){
-    return '<option value="'+e.id+'"'+(FILTRO_EV===e.id?' selected':'')+'>'+esc(e.nome)+'</option>';
+    return '<option value="'+e.id+'"'+(FILTRO_EV===e.id?' selected':'')+'>'+esc(tituloEv(e))+'</option>';
   }).join('');
   if(FILTRO_EV!=='todos') sel.value=FILTRO_EV;
-  sel.style.display = (TAB==='agenda'||TAB==='banco'||TAB==='colaboradores') ? 'none' : '';
+  document.getElementById('tabs').style.display = TAB==='inicio' ? 'none' : '';
+  sel.style.display = (TAB==='inicio'||TAB==='agenda'||TAB==='banco'||TAB==='colaboradores') ? 'none' : '';
 
   var m=document.getElementById('main');
-  if(TAB==='agenda') m.innerHTML=renderAgenda();
+  if(TAB==='inicio') m.innerHTML=renderInicio();
+  else if(TAB==='agenda') m.innerHTML=renderAgenda();
   else if(TAB==='banco') m.innerHTML=renderBanco();
   else if(TAB==='horarios') m.innerHTML=renderHorarios();
   else if(TAB==='colaboradores') m.innerHTML=renderColaboradores();
@@ -2627,7 +2679,7 @@ function renderPainelFechamento(todas){
 function renderHorarios(){
   if(FILTRO_EV!=='todos'){
     var fF=fechamentoDoEvento(FILTRO_EV);
-    if(fF) return '<div class="card" style="border-top:3px solid var(--red)"><div class="section-title">🔒 '+esc(fF.evento_nome)+' — evento fechado</div><div class="muted" style="font-size:12.5px;line-height:1.6">Fechado em '+fmtDT(fF.fechado_em)+'. As jornadas estão travadas e guardadas no banco de dados — não podem mais ser alteradas. Para incluir algo, registre um adendo.</div><div style="margin-top:12px" class="flex"><button class="btn" onclick="FECH_SEL=\''+fF.id+'\';BANCO_MES=\''+fF.mes+'\';goTab(\'banco\')">🗄 Abrir no Banco de dados</button><button class="btn ghost" onclick="baixarFechamentoPDF(\''+fF.id+'\')">📄 PDF do fechamento</button></div></div>';
+    if(fF) return '<div class="card" style="border-top:3px solid var(--red)"><div class="section-title">🔒 '+esc(nomeFech(fF))+' — evento fechado</div><div class="muted" style="font-size:12.5px;line-height:1.6">Fechado em '+fmtDT(fF.fechado_em)+'. As jornadas estão travadas e guardadas no banco de dados — não podem mais ser alteradas. Para incluir algo, registre um adendo.</div><div style="margin-top:12px" class="flex"><button class="btn" onclick="FECH_SEL=\''+fF.id+'\';BANCO_MES=\''+fF.mes+'\';goTab(\'banco\')">🗄 Abrir no Banco de dados</button><button class="btn ghost" onclick="baixarFechamentoPDF(\''+fF.id+'\')">📄 PDF do fechamento</button></div></div>';
   }
   var nFech=0;
   var todas=montarJornadas(filtrar(STORE.marcas).filter(function(m){ if(fechamentoDoEvento(m.eventoId)){ nFech++; return false; } return true; }));
@@ -2769,7 +2821,7 @@ function renderColaboradores(){
 }
 
 function renderManual(){
-  var evOpts=STORE.eventos.map(function(e){return '<option value="'+e.id+'"'+(FILTRO_EV===e.id?' selected':'')+'>'+esc(e.nome)+'</option>';}).join('');
+  var evOpts=STORE.eventos.map(function(e){return '<option value="'+e.id+'"'+(FILTRO_EV===e.id?' selected':'')+'>'+esc(tituloEv(e))+'</option>';}).join('');
   return '<div class="card"><div class="section-title">Lançar jornada à mão</div>'
     +'<div class="muted" style="font-size:11.5px;margin-bottom:10px">Pra quem avisou por áudio, ligação ou ficou fora do grupo.</div>'
     +'<div class="flex"><label class="fl" style="flex:1;min-width:160px">Evento<select id="mEv">'+evOpts+'</select></label>'
@@ -3043,17 +3095,28 @@ function nomeGrupo(arq, msgs){
   for(var i=0;i<Math.min(msgs.length,40);i++){ var m=/(?:criou|created|mudou|changed)[^"“]*gr(?:upo|oup)[^"“]*["“]([^"”]+)["”]/i.exec(msgs[i].text); if(m) return m[1].trim(); }
   return n||String(arq);
 }
+// padrão dos arquivos do DP: "DF - CAMPEONATO DE JIU JITSU - 06 a 08.11" → sigla, nome e datas
+function lerNomeArquivo(g, mes){
+  var r={uf:'', nome:g, ini:null, fim:null}, m=/^\s*([A-Z]{2})\s*[-–]\s*(.+)$/.exec(r.nome); if(m){ r.uf=m[1]; r.nome=m[2]; }
+  var d=/[\s–-]*\(?(\d{1,2})(?:[.\/](\d{1,2}))?(?:\s*(?:a|e|à|-|–)\s*(\d{1,2}))?[.\/](\d{1,2})(?:[.\/]\d{2,4})?\)?\s*$/i.exec(r.nome);
+  if(d && +d[1]<=31 && +d[4]>=1 && +d[4]<=12){ var y=mes.slice(0,4); r.ini=y+'-'+pad2(+(d[2]||d[4]))+'-'+pad2(+d[1]); r.fim=y+'-'+pad2(+d[4])+'-'+pad2(+(d[3]||d[1])); r.nome=r.nome.slice(0,d.index).trim(); }
+  return r;
+}
+// semelhança entre dois nomes (aguenta erro de digitação)
+function parecido(a,b){ a=chaveEvento(a); b=chaveEvento(b); if(a.length<3||b.length<3) return 0; var m={}, n=0, i; for(i=0;i<a.length-1;i++){ var x=a.substr(i,2); m[x]=(m[x]||0)+1; } for(i=0;i<b.length-1;i++){ var y=b.substr(i,2); if(m[y]>0){ m[y]--; n++; } } return 2*n/(a.length+b.length-2); }
 var PAL_COMUM=/^(evento|eventos|iled|led|equipe|grupo|montagem|desmontagem|painel|show|feira|congresso|dia|dias|nov|dez|jan|com|dos|das|para)$/;
 function palavras(s){ return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\d[\d.,]*\s*m(2|²)?\b/g,' ').split(/[^a-z0-9]+/).filter(function(w){return w.length>=3;}); }
 function notaEvento(it, e, cad){
-  var kg=chaveEvento(it.grupo), ke=chaveEvento(e.nome.replace(/\d[\d.,]*\s*m(²|2)?.*$/i,'')), nome=0;
+  var A=it.arq, kg=chaveEvento(A.nome), ke=chaveEvento(e.nome.replace(/\d[\d.,]*\s*m(²|2)?.*$/i,'')), nome=0;
   if(ke.length>=4 && kg.length>=4 && (kg.indexOf(ke)>=0 || ke.indexOf(kg)>=0)) nome=1;
-  else { var pg=palavras(it.grupo), tot=0, ac=0; palavras(e.nome).forEach(function(w){ var p=PAL_COMUM.test(w)?0.3:1; tot+=p; if(pg.indexOf(w)>=0) ac+=p; }); nome=tot?ac/tot:0; }
+  else { var pg=palavras(A.nome), tot=0, ac=0; palavras(e.nome).forEach(function(w){ var p=PAL_COMUM.test(w)?0.3:1; tot+=p; if(pg.indexOf(w)>=0) ac+=p; }); nome=tot?ac/tot:0; var px=parecido(A.nome, e.nome.replace(/\d[\d.,]*\s*m(²|2)?.*$/i,'')); if(px>=.6) nome=Math.max(nome,px); }
+  if(A.uf && A.uf!==e.uf) nome*=.4; // estado diferente: quase nunca é o mesmo evento
   var dias={}; Object.keys(e.dias).forEach(function(d){dias[d]=1;});
   var dm=0, pes={}, pm=0, esc1={}; Object.keys(escaladosSet(e)).forEach(function(id){ if(cad[id]) esc1[primeiroNome(cad[id].nome)]=1; });
   it.marcas.forEach(function(m){ if(dias[isoDia(tsDe(m))]) dm++; pes[primeiroNome(m.nome)]=1; });
   var lp=Object.keys(pes); lp.forEach(function(p){ if(esc1[p]) pm++; });
-  return {nome:nome, data:it.marcas.length?dm/it.marcas.length:0, gente:lp.length?pm/lp.length:0};
+  var dt=it.marcas.length?dm/it.marcas.length:0; if(A.ini && A.ini<=e.fim && A.fim>=e.inicio) dt=Math.max(dt, A.ini===e.inicio||A.fim===e.fim?1:.7);
+  return {nome:nome, data:dt, gente:lp.length?pm/lp.length:0};
 }
 function sugerirEvento(it){
   var ag=STORE.agendas[LOTE.mes], cad={}; STORE.colaboradores.forEach(function(c){cad[c.id]=c;});
@@ -3065,7 +3128,7 @@ function sugerirEvento(it){
   it.ref=a.e.key; it.como = a.n.nome>=.5 && (a.n.data>=.5 || !it.marcas.length) ? 'certo' : 'confira';
 }
 function lerItemLote(it){
-  DICA_MES=LOTE.mes; it.msgs=parseConversa(it.texto); it.marcas=extrairMarcas(it.msgs,'lote'); it.grupo=nomeGrupo(it.nome, it.msgs); sugerirEvento(it);
+  DICA_MES=LOTE.mes; it.msgs=parseConversa(it.texto); it.marcas=extrairMarcas(it.msgs,'lote'); it.grupo=nomeGrupo(it.nome, it.msgs); it.arq=lerNomeArquivo(it.grupo, LOTE.mes); sugerirEvento(it);
 }
 function textoDoArquivo(f){
   if(!/\.zip$/i.test(f.name)) return f.text();
@@ -3094,7 +3157,7 @@ function desenharLote(){
     if(!it.msgs.length) st='<span class="pill p-warn">não é conversa do WhatsApp</span>';
     else if(!it.ref) st='<span class="pill p-warn">escolha o evento</span>';
     else st=it.como==='confira'?'<span class="pill p-warn">confira o evento</span>':'<span class="pill p-ok">✓</span>';
-    h+='<div class="agrow" style="cursor:default;flex-wrap:wrap"><div class="agmain"><div style="min-width:0"><div class="agnome">'+esc(it.grupo)+'</div><div class="muted" style="font-size:11.5px">'+it.marcas.length+' registro(s)'+(d.length?' · '+fmtDia(d[0])+(d[0]!==d[d.length-1]?' a '+fmtDia(d[d.length-1]):''):'')+(tem?' · atualiza a conversa que já está lá':'')+'</div></div></div>'
+    h+='<div class="agrow" style="cursor:default;flex-wrap:wrap"><div class="agmain">'+(it.arq.uf?'<span class="ufb">'+esc(it.arq.uf)+'</span>':'')+'<div style="min-width:0"><div class="agnome">'+esc(it.arq.nome)+'</div><div class="muted" style="font-size:11.5px">'+it.marcas.length+' registro(s)'+(d.length?' · '+fmtDia(d[0])+(d[0]!==d[d.length-1]?' a '+fmtDia(d[d.length-1]):''):'')+(tem?' · atualiza a conversa que já está lá':'')+'</div></div></div>'
       +'<div class="agside">'+st+(it.msgs.length?'<select style="max-width:300px" onchange="setRefLote('+i+',this.value)"><option value="">— escolha o evento —</option>'+ops(ab.filter(function(e){return e.nPessoas;}),it.ref)+'<optgroup label="Sem equipe na planilha">'+ops(ab.filter(function(e){return !e.nPessoas;}),it.ref)+'</optgroup><option value="__novo"'+(it.ref==='__novo'?' selected':'')+'>Evento fora da planilha</option></select>':'')
       +'<button class="btn ghost sm" title="Tirar da lista" onclick="LOTE.itens.splice('+i+',1);desenharLote()">✕</button></div></div>';
   });
@@ -3108,7 +3171,7 @@ function desenharLote(){
 }
 function importarLote(){
   var mes=LOTE.mes, ag=STORE.agendas[mes], grupos={}, res=[];
-  LOTE.itens.forEach(function(it){ if(!it.ref || !it.msgs.length) return; var k=it.ref==='__novo'?'n|'+it.grupo:it.ref; (grupos[k]=grupos[k]||{ref:it.ref, nome:it.grupo, its:[]}).its.push(it); });
+  LOTE.itens.forEach(function(it){ if(!it.ref || !it.msgs.length) return; var k=it.ref==='__novo'?'n|'+it.grupo:it.ref; (grupos[k]=grupos[k]||{ref:it.ref, nome:(it.arq.uf?it.arq.uf+' - ':'')+it.arq.nome, its:[]}).its.push(it); });
   Object.keys(grupos).forEach(function(k){
     var g=grupos[k], e=g.ref==='__novo'?null:ag.eventos.find(function(x){return x.key===g.ref;}), ref=e?mes+'|'+e.key:null, ev=e?eventoDaAgenda(mes,e.key):null, nome=ev?ev.nome:(e?e.titulo:g.nome);
     var msgs=[].concat.apply([], g.its.map(function(i){return i.msgs;})); // duas conversas no mesmo evento entram juntas
@@ -3157,7 +3220,7 @@ function pendenciasMes(mes){
   STORE.eventos.forEach(function(ev){
     if(vistos[ev.id] || fechamentoDoEvento(ev.id)) return;
     var jor=ordenarPorDia(montarJornadas(STORE.marcas.filter(function(m){return m.eventoId===ev.id;})));
-    if(jor.length && mesCompetencia(ev,jor)===mes) conf.push({id:ev.id, nome:ev.nome, n:jor.length, pend:jor.filter(function(r){return r.alertas.length || (r.rev&&r.rev.st==='pontual');}).length});
+    if(jor.length && mesCompetencia(ev,jor)===mes) conf.push({id:ev.id, nome:tituloEv(ev), n:jor.length, pend:jor.filter(function(r){return r.alertas.length || (r.rev&&r.rev.st==='pontual');}).length});
   });
   return {afazer:afazer, conf:conf};
 }
@@ -3216,7 +3279,7 @@ function verificarRobo(){
   function j(u){ return fetch(u).then(function(r){ if(!r.ok) throw 0; return r.json(); }); }
   Promise.all([j(REPO_API+'/actions/workflows/manter-supabase-acordado.yml/runs?per_page=1&status=completed'), j(REPO_API)]).then(function(r){
     var u=(r[0].workflow_runs||[])[0]; ROBO={em:u?u.created_at:null, ok:!!u && u.conclusion==='success', push:r[1].pushed_at};
-    if(!document.querySelector('.modal') && (TAB==='agenda'||TAB==='banco') && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')) render();
+    if(!document.querySelector('.modal') && (TAB==='inicio'||TAB==='agenda'||TAB==='banco') && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')) render();
   }).catch(function(){});
 }
 function diasDe(d){ return d ? (Date.now()-new Date(d).getTime())/86400000 : 999; }

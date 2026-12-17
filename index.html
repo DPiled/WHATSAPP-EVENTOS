@@ -228,7 +228,7 @@ tr.dayhdr td{background:linear-gradient(90deg,rgba(225,6,0,.22),rgba(225,6,0,.04
 <script>
 /* ============ ESTADO ============ */
 var APELIDOS_PADRAO = 'Igor = Igo\nLéo = Leonardo\nRepert = Rupert';
-var STORE = { eventos:[], marcas:[], financeiro:[], fotos:[], colaboradores:[], agendas:{}, fechamentos:[], apelidos:APELIDOS_PADRAO, horaBase:'digitada', visao:'dia' };
+var STORE = { eventos:[], marcas:[], financeiro:[], fotos:[], colaboradores:[], agendas:{}, meses:{}, fechamentos:[], apelidos:APELIDOS_PADRAO, horaBase:'digitada', visao:'dia' };
 var AGENDA_MES=null, BUSCA_A='', AG_TODOS=false;
 var TAB='agenda', FILTRO_EV='todos', BUSCA='', BUSCA_C='', SO_CONFERIR=false, VER='todas';
 var DATEFMT = 'auto'; // 'auto' | 'br' | 'us'
@@ -249,7 +249,7 @@ function fmtMoney(v){ v=parseFloat(v||0); return 'R$ '+v.toLocaleString('pt-BR',
 function salvar(){
   try{
     localStorage.setItem('wa_eventos_iled', JSON.stringify({
-      versao:4, eventos:STORE.eventos, marcas:STORE.marcas, financeiro:STORE.financeiro, colaboradores:STORE.colaboradores, agendas:STORE.agendas, fechamentos:STORE.fechamentos, ultimaSync:STORE.ultimaSync,
+      versao:4, eventos:STORE.eventos, marcas:STORE.marcas, financeiro:STORE.financeiro, colaboradores:STORE.colaboradores, agendas:STORE.agendas, meses:STORE.meses, fechamentos:STORE.fechamentos, ultimaSync:STORE.ultimaSync,
       apelidos:STORE.apelidos, horaBase:STORE.horaBase, visao:STORE.visao
     }));
   }catch(e){ console.warn('Falha ao salvar localStorage', e); }
@@ -266,7 +266,7 @@ function carregar(){
     if(d.horaBase) STORE.horaBase = d.horaBase;
     if(d.visao) STORE.visao = d.visao;
     STORE.colaboradores = d.colaboradores||[];
-    STORE.agendas = d.agendas||{};
+    STORE.agendas = d.agendas||{}; STORE.meses = d.meses||{};
     STORE.fechamentos = d.fechamentos||[]; STORE.ultimaSync = d.ultimaSync||null;
     STORE.marcas = d.marcas||[];
     // migração da versão antiga (linhas prontas de horário → marcações de entrada/saída)
@@ -706,36 +706,31 @@ function extrairAnexos(msgs){
 
 /* ============ IMPORTAÇÃO ============ */
 var pendingFiles=[];
-function onFilesPicked(files){
-  if(!files || !files.length) return;
-  pendingFiles = Array.prototype.slice.call(files);
-  document.getElementById('zipNome').textContent = '📎 '+pendingFiles.map(function(f){return f.name;}).join(', ');
-}
-function processarImportacao(){
-  var nomeEvento = (document.getElementById('impNomeEvento').value||'').trim();
-  var texto = document.getElementById('impTexto').value||'';
-  var refSel = document.getElementById('impAgenda') ? document.getElementById('impAgenda').value : '';
-  if(refSel && !nomeEvento){ var ae0=acharAgendaEvento(refSel); if(ae0) nomeEvento=ae0.titulo; }
-  if(!nomeEvento){ alert('Escolha o evento da agenda ou dê um nome pro evento antes de processar.'); return; }
-  importarConversa(nomeEvento, texto, pendingFiles, refSel||null, null);
-}
-function importarConversa(nomeEvento, texto, arquivos, agendaRef, eventoId){
+function importarConversa(nomeEvento, texto, arquivos, agendaRef, eventoId, lote){
   pendingFiles = arquivos||[];
   if(pendingFiles.length){ var mesConv=(agendaRef&&agendaRef.split('|')[0]) || AGENDA_MES || ''; var nConv=0;
     Promise.all(pendingFiles.map(function(fl){ return gravarNaPasta('conversa', nomeEvento+' - '+fl.name, fl, mesConv).then(function(g){ if(g) nConv++; }); }))
       .then(function(){ if(nConv) toast('💬 Conversa guardada em 06_CONVERSAS_WHATSAPP'); }); }
   var evento = eventoId ? STORE.eventos.find(function(e){return e.id===eventoId;}) : null;
   if(!evento && agendaRef) evento = STORE.eventos.find(function(e){return e.agendaRef===agendaRef;});
-  if(!evento) evento = STORE.eventos.find(function(e){return e.nome.toLowerCase()===nomeEvento.toLowerCase();});
+  if(!evento) evento = STORE.eventos.find(function(e){
+    if(e.nome.toLowerCase()!==nomeEvento.toLowerCase()) return false;
+    if(agendaRef) return !e.agendaRef && !fechamentoDoEvento(e.id) && podeSerDoMes(e.id, agendaRef.split('|')[0]);
+    var fx=fechamentoDoEvento(e.id); return !(fx && mesFinalizado(fx.mes)); // mês finalizado: o mesmo nome vira evento novo
+  });
+  if(agendaRef && mesFinalizado(agendaRef.split('|')[0])){ avisoMesFinalizado(agendaRef.split('|')[0]); return; }
   if(!evento){ evento={id:uid(),nome:nomeEvento,criadoEm:new Date().toISOString()}; STORE.eventos.push(evento); }
   if(fechamentoDoEvento(evento.id) || (agendaRef && STORE.fechamentos && STORE.fechamentos.some(function(f){return f.evento_ref===agendaRef;}))){ bloqueado(evento.id); if(!fechamentoDoEvento(evento.id)) alert('🔒 Este evento já foi fechado — a conversa não pode ser reimportada.'); return; }
   if(agendaRef) evento.agendaRef=agendaRef;
   DICA_MES = (evento.agendaRef||'').split('|')[0] || null;
 
   function finalizar(textoFinal, anexosMap){
-    var msgs = parseConversa(textoFinal);
+    var msgs = lote ? lote.msgs : parseConversa(textoFinal);
     if(!msgs.length){ alert('Não encontrei mensagens no formato esperado. Confira se o arquivo é uma exportação de conversa do WhatsApp (.txt ou .md).'); return; }
     var marcas = extrairMarcas(msgs, evento.id);
+    // evento que virou o mês: o grupo é o mesmo, então tira o que já foi fechado no mês anterior (não conta hora em dobro)
+    var corte = corteMesAnterior(evento.agendaRef), jaFechadas=0;
+    if(corte) marcas = marcas.filter(function(m){ if(new Date(tsDe(m)).getTime()<=corte.ate){ jaFechadas++; return false; } return true; });
     // reimportação: mantém o que você já validou/corrigiu e o que lançou à mão
     var antigas = STORE.marcas.filter(function(m){return m.eventoId===evento.id;});
     var mapa={}; antigas.forEach(function(m){ mapa[m.tipo+'|'+chaveNome(m.nome)+'|'+m.tsEnvio]=m; });
@@ -753,11 +748,10 @@ function importarConversa(nomeEvento, texto, arquivos, agendaRef, eventoId){
         if(url){ STORE.fotos.push({ id:uid(), eventoId:evento.id, filename:a.filename, sender:a.sender, date:a.date, url:url, marcado:false, nota:'' }); }
       });
     }
+    if(lote){ var jl=montarJornadas(marcas); lote.fim({id:evento.id, nome:evento.nome, n:jl.length, pend:jl.filter(function(r){return r.alertas.length;}).length, fora:jaFechadas}); return; }
     salvar();
     FILTRO_EV = evento.id;
-    ['impNomeEvento','impTexto'].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=''; });
     pendingFiles=[];
-    var zn=document.getElementById('zipNome'); if(zn) zn.textContent='';
     TAB='horarios';
     render();
     var jor = montarJornadas(marcas);
@@ -768,12 +762,13 @@ function importarConversa(nomeEvento, texto, arquivos, agendaRef, eventoId){
       if(fora) alert('⚠ Atenção: '+fora+' registro(s) ficaram com data fora do período do evento na planilha ('+fmtDia(aeChk.inicio)+' a '+fmtDia(aeChk.fim)+'). Confira se a conversa é do grupo certo.');
     }
     var compl = jor.filter(function(r){return r.entrada&&r.saida;}).length;
-    alert('Pronto! "'+evento.nome+'": '+compl+' jornada(s) completa(s)'+'.\n'+(function(){var n=jor.filter(function(r){return r.alertas.length;}).length; return n? n+' linha(s) marcada(s) pra conferir — use o filtro "Só o que precisa conferir".' : 'Nenhuma linha precisou de conferência.';})()+'\nData lida como '+(FMT_ATUAL==='us'?'mês/dia (celular em inglês)':'dia/mês')+'.');
+    alert('Pronto! "'+evento.nome+'": '+compl+' jornada(s) completa(s)'+'.\n'+(jaFechadas?'🔒 '+jaFechadas+' registro(s) até '+fmtDT(corte.ate)+' ficaram de fora: já estão no fechamento de '+fmtMesCurto(corte.mes)+'.\n':'')+(function(){var n=jor.filter(function(r){return r.alertas.length;}).length; return n? n+' linha(s) marcada(s) pra conferir — use o filtro "Só o que precisa conferir".' : 'Nenhuma linha precisou de conferência.';})()+'\nData lida como '+(FMT_ATUAL==='us'?'mês/dia (celular em inglês)':'dia/mês')+'.');
   }
 
   var zipFiles = pendingFiles.filter(function(f){return /\.zip$/i.test(f.name);});
   var textFiles = pendingFiles.filter(function(f){return /\.(txt|md)$/i.test(f.name);});
 
+  if(lote){ finalizar('', null); return; }
   function lerTextFiles(cb){
     if(!textFiles.length){ cb(''); return; }
     var lidos=0, partes=new Array(textFiles.length);
@@ -842,8 +837,8 @@ function lerPlanilhaMes(files){
   if(typeof XLSX==='undefined'){ alert('Não consegui carregar o leitor de Excel (precisa de internet na primeira vez que abre o programa).'); return; }
   var rd=new FileReader();
   rd.onload=function(){
-    try{ var wb=XLSX.read(new Uint8Array(rd.result),{type:'array'}); processarCronograma(wb, f.name);
-      if(AGENDA_MES) gravarNaPasta('planilha', AGENDA_MES+'_'+f.name, f).then(function(g){ if(g) toast('📊 Planilha guardada em 05_PLANILHAS_CRONOGRAMA'); }); }
+    try{ var wb=XLSX.read(new Uint8Array(rd.result),{type:'array'}); var okPlan=processarCronograma(wb, f.name);
+      if(okPlan!==false && AGENDA_MES) gravarNaPasta('planilha', AGENDA_MES+'_'+f.name, f).then(function(g){ if(g) toast('📊 Planilha guardada em 05_PLANILHAS_CRONOGRAMA'); }); }
     catch(e){ console.error(e); alert('Não consegui ler essa planilha: '+e.message); }
   };
   rd.readAsArrayBuffer(f);
@@ -873,7 +868,12 @@ function processarCronograma(wb, nomeArq){
     cols.push({c:c, mes:mes, dia:mes+'-'+pad2(d)});
   }
   var mesRef=Object.keys(contaMes).sort(function(a,b){return contaMes[b]-contaMes[a];})[0];
-  if(!mesRef){ alert('Não encontrei as datas na primeira linha da planilha.'); return; }
+  if(!mesRef){ alert('Não encontrei as datas na primeira linha da planilha.'); return false; }
+  if(mesFinalizado(mesRef)){ avisoMesFinalizado(mesRef); return false; }
+  if(!(STORE.agendas||{})[mesRef]){ // abrindo um mês novo: avisa se ficou mês anterior sem finalizar
+    var atras=Object.keys(STORE.agendas||{}).sort().filter(function(m){ return m<mesRef && !mesFinalizado(m); });
+    if(atras.length && !confirm(atras.map(nomeMesAno).join(', ')+' ainda não foi finalizado.\n\nAbrir '+nomeMesAno(mesRef)+' mesmo assim? (dá para finalizar depois, nada se perde)')) return false;
+  }
   cols=cols.filter(function(x){return x.mes===mesRef;});
 
   var eventos={};
@@ -983,7 +983,7 @@ function eventoDaAgenda(mes, key){ return STORE.eventos.find(function(e){return 
 function autoVincular(){
   var n=0, ag=agendaAtual(); if(!ag) return 0;
   STORE.eventos.forEach(function(ev){
-    if(ev.agendaRef) return;
+    if(ev.agendaRef || fechamentoDoEvento(ev.id) || !podeSerDoMes(ev.id, ag.mes)) return;
     var kv=chaveEvento(ev.nome); if(kv.length<4) return;
     var c=ag.eventos.filter(function(ae){ var ka=chaveEvento(ae.nome); return ka.indexOf(kv)>=0 || kv.indexOf(ka)>=0; });
     if(c.length===1 && !eventoDaAgenda(ag.mes,c[0].key)){ ev.agendaRef=ag.mes+'|'+c[0].key; n++; }
@@ -1053,16 +1053,18 @@ function renderAgenda(){
   var b=chaveEvento(BUSCA_A);
   var lista=base.filter(function(e){ return (!b || chaveEvento(e.titulo).indexOf(b)>=0) && (AG_FILTRO==='todos' || sits[e.key].st===AG_FILTRO); });
 
-  // topo: mês + progresso + ações
-  var h=inputs+'<div class="card"><div class="flex" style="justify-content:space-between;align-items:center">'
+  var fin=mesFinalizado(ag.mes);
+  // topo: meses + progresso + ações
+  var h=inputs+avisoBanco()+barraMeses(meses)+'<div class="card"><div class="flex" style="justify-content:space-between;align-items:center">'
     +'<div style="min-width:220px;flex:1"><div class="flex" style="gap:8px;align-items:baseline"><span style="font-weight:800;font-size:18px;letter-spacing:-.3px">'+MESES_NOME[+p[1]-1].charAt(0).toUpperCase()+MESES_NOME[+p[1]-1].slice(1)+' '+p[0]+'</span>'
-      +(meses.length>1?'<select onchange="AGENDA_MES=this.value;render()" style="padding:3px 6px;font-size:11.5px">'+meses.map(function(m){var q=m.split('-');return '<option value="'+m+'"'+(m===AGENDA_MES?' selected':'')+'>'+MESES_NOME[+q[1]-1]+'/'+q[0]+'</option>';}).join('')+'</select>':'')+'</div>'
+      +(fin?'<span class="pill p-ok">✅ Mês finalizado</span>':'')+'</div>'
       +'<div class="prog"><div style="width:'+pct+'%"></div></div>'
-      +'<div class="muted" style="font-size:12px"><b style="color:var(--grn)">'+nF+' de '+base.length+' fechados</b> · '+nC+' em conferência · '+nA+' a fazer</div></div>'
+      +'<div class="muted" style="font-size:12px"><b style="color:var(--grn)">'+nF+' de '+base.length+' fechados</b> '+(fin?' · finalizado em '+fmtDT(fin.em)+' · <a href="#" class="muted" onclick="reabrirMes(\''+ag.mes+'\');return false">reabrir</a>':' · '+nC+' em conferência · '+nA+' a fazer')+'</div></div>'
     +'<div class="flex" style="gap:6px">'
       +'<button class="btn ghost sm" onclick="baixarRelatorioDiretoria(\''+ag.mes+'\')">📈 Relatório da diretoria</button>'
       +'<button class="btn ghost sm" onclick="baixarListaEventosPDF()">📄 Lista em PDF</button>'
-      +'<button class="btn ghost sm" onclick="document.getElementById(\'upPlan\').click()" title="Subir a planilha do mês de novo (o que já foi fechado não muda)">📊 Atualizar planilha</button>'
+      +(fin?'':'<button class="btn sm" style="background:#2d3142;box-shadow:none" onclick="abrirLote()">📎 Subir conversas</button><button class="btn ghost sm" onclick="document.getElementById(\'upPlan\').click()" title="Subir a planilha do mês de novo (o que já foi fechado não muda)">📊 Atualizar planilha</button>'
+      +'<button class="btn sm" onclick="abrirFinalizarMes(\''+ag.mes+'\')">✅ Finalizar '+MESES_NOME[+p[1]-1]+'</button>')
     +'</div></div></div>';
 
   // filtros
@@ -1088,7 +1090,7 @@ function renderAgenda(){
       var ok=s.jor.filter(function(r){return r.durMs!=null;}).length;
       pill='<span class="pill '+(s.pend?'p-warn':'p-blue')+'">'+(s.pend?'⚠ '+s.pend+' a conferir':'✓ pronto p/ fechar')+'</span>';
       acao='<button class="btn ghost sm" onclick="event.stopPropagation();FILTRO_EV=\''+s.ev.id+'\';goTab(\'horarios\')">Conferir</button>'
-        +'<button class="btn sm" onclick="event.stopPropagation();fecharEvento(\''+s.ev.id+'\')">🔒 Fechar</button>';
+        +'<button class="btn sm" onclick="event.stopPropagation();'+(s.jor.length?'fecharEvento(\''+s.ev.id+'\')':'abrirFecharSemConversa(\''+e.key+'\')')+'">🔒 Fechar</button>';
     } else {
       pill='';
       acao='<button class="btn ghost sm" onclick="event.stopPropagation();subirConversaAgenda(\''+e.key+'\')">📎 Subir conversa</button>'
@@ -1108,7 +1110,7 @@ function renderAgenda(){
             return '<div class="agdia"><b>'+diaSemana(d+'T12:00:00').slice(0,3)+' '+fmtDia(d)+'</b><span class="fase '+classeFase(e.dias[d])+'">'+esc(e.dias[d]||'—')+'</span><span class="muted" style="font-size:10.5px;line-height:1.35">'+(nomes.length?esc(nomes.join(', ')):'ninguém escalado')+'</span></div>';
           }).join('')+'</div>'
         +(falt.length?'<div style="margin-top:8px;font-size:11.5px;line-height:1.6">'+falt.map(function(x){return x.logistica?'<div class="muted">🚚 '+fmtDia(x.dia)+' ('+esc(x.fase)+') — dia de logística, sem registro no grupo (normal)</div>':'<div><b style="color:var(--amber)">⚠ '+fmtDia(x.dia)+' ('+esc(x.fase)+')</b> escalado(s) sem registro: '+esc(x.nomes.join(', '))+'</div>';}).join('')+'</div>':'')
-        +(s.st==='conferencia'?'<div style="margin-top:8px"><button class="btn ghost sm" onclick="event.stopPropagation();subirConversaAgenda(\''+e.key+'\')">📎 Atualizar conversa</button></div>':'')
+        +(s.st==='conferencia'?'<div style="margin-top:8px"><button class="btn ghost sm" onclick="event.stopPropagation();subirConversaAgenda(\''+e.key+'\')">📎 Atualizar conversa</button> '+botaoCobranca(s.ev.id, s.jor)+' &nbsp;'+linkExcluir(s.ev.id)+'</div>':'')
         +(s.st==='afazer'?'<div style="margin-top:8px" class="flex"><button class="btn ghost sm" onclick="event.stopPropagation();abrirFecharSemConversa(\''+e.key+'\')">🔒 Fechar sem conversa (evento pontual)</button><span class="muted" style="font-size:11px">para evento que não precisa conferir horário pelo grupo</span></div>':'')
         +(semVinc.length?'<div style="margin-top:8px"><select onclick="event.stopPropagation()" onchange="if(this.value)vincularEvento(this.value,\''+ag.mes+'|'+e.key+'\')" style="font-size:12px"><option value="">Já importei a conversa com outro nome…</option>'+semVinc.map(function(x){return '<option value="'+x.id+'">'+esc(x.nome)+'</option>';}).join('')+'</select></div>':'')
         +'</div>';
@@ -1151,20 +1153,22 @@ function confirmarFecharSemConversa(){
   var obs=(document.getElementById('fscObs').value||'').trim();
   if(obs.length<3){ alert('Escreva uma observação para o fechamento.'); return; }
   if(fechamentoDaAgenda(ag.mes,e.key)) return;
+  criarFechamentoSemConversa(ag, e, obs).then(function(){
+    var o=document.getElementById('fscOv'); if(o) o.remove();
+    salvar(); render();
+    sincronizarBanco(true).then(function(ok){ toast(ok?'🔒 Fechado sem conversa e gravado no banco':'🔒 Fechado (envio ao banco pendente)'); });
+  });
+}
+function criarFechamentoSemConversa(ag, e, obs){
   var cad={}; STORE.colaboradores.forEach(function(c){cad[c.id]=c;});
   var dias=Object.keys(e.dias).sort();
   var escala=dias.map(function(d){ return {dia:d, fase:e.dias[d]||'', nomes:(e.escala[d]||[]).map(function(id){return cad[id]?cad[id].nome:'';}).filter(Boolean)}; });
   var pes={}; escala.forEach(function(x){ x.nomes.forEach(function(n){ pes[chaveNome(n)]=1; }); });
   var f={ id:uuid(), versao_app:1, tipo:'sem_conversa', mes:ag.mes, evento_ref:ag.mes+'|'+e.key, evento_id:null, evento_nome:e.titulo, uf:e.uf,
-    inicio:dias[0], fim:dias[dias.length-1], fechado_em:new Date().toISOString(), fechado_por:'Mirthes',
+    inicio:dias[0], fim:dias[dias.length-1], fechado_em:new Date().toISOString(), fechado_por:quemSou(),
     jornadas:[], escala:escala, escalados_sem_registro:[], observacao_geral:obs, ressalvas:0,
     totais:{jornadas:0, incompletas:0, pessoas:Object.keys(pes).length, minutos:0, minutos_acima_12h:0, acima_12h:0}, adendos:[], sync:'pendente' };
-  hashTexto(JSON.stringify(escala)+obs).then(function(hh){
-    f.hash=hh; STORE.fechamentos=STORE.fechamentos||[]; STORE.fechamentos.push(f);
-    var o=document.getElementById('fscOv'); if(o) o.remove();
-    salvar(); render();
-    sincronizarBanco(true).then(function(ok){ toast(ok?'🔒 Fechado sem conversa e gravado no banco':'🔒 Fechado (envio ao banco pendente)'); });
-  });
+  return hashTexto(JSON.stringify(escala)+obs).then(function(hh){ f.hash=hh; STORE.fechamentos=STORE.fechamentos||[]; STORE.fechamentos.push(f); return f; });
 }
 
 function pdfSafe(t){ return String(t==null?'':t).replace(/²/g,'2').replace(/³/g,'3').replace(/[\u2013\u2014]/g,'-').replace(/[\u2192]/g,'->').replace(/[^\x00-\xFF]/g,''); }
@@ -1293,7 +1297,7 @@ function fecharEvento(evId, opts){
   if(nRess || opts.geral) resumo=resumo.replace('\n\n🔒','\n\n⚠ Fechamento COM OBSERVAÇÕES: '+nRess+' jornada(s) com ressalva/incompleta(s)'+(faltasPend.length?' e '+faltasPend.reduce(function(s,x){return s+x.nomes.length;},0)+' escalado(s) sem registro':'')+' — as observações ficam gravadas no fechamento.\n\n🔒');
   if(!confirm(resumo)){ salvar(); render(); return; }
   var f={ id:uuid(), versao_app:1, mes:mes, evento_ref:ev.agendaRef||null, evento_id:ev.id, evento_nome:ev.nome,
-    uf:ae?ae.uf:'', inicio:dias[0], fim:dias[dias.length-1], fechado_em:new Date().toISOString(), fechado_por:'Mirthes',
+    uf:ae?ae.uf:'', inicio:dias[0], fim:dias[dias.length-1], fechado_em:new Date().toISOString(), fechado_por:quemSou(),
     jornadas:jornadas, escalados_sem_registro: faltasPend.map(function(x){ var obs={}; x.nomes.forEach(function(n){ var o=(opts.notasFaltas||{})[x.dia+'|'+n]; if(o) obs[n]=o; }); return {dia:x.dia, fase:x.fase, nomes:x.nomes, observacoes:obs}; }),
     observacao_geral: opts.geral||'', ressalvas: nRess + faltasPend.reduce(function(s,x){return s+x.nomes.length;},0),
     totais:{jornadas:jornadas.filter(function(j){return j.duracao_min!=null;}).length, incompletas:jornadas.filter(function(j){return j.duracao_min==null;}).length, pessoas:Object.keys(pes).length, minutos:totMin, minutos_acima_12h:excMin, acima_12h:jornadas.filter(function(j){return j.acima_12h_min>0;}).length},
@@ -1304,10 +1308,12 @@ function fecharEvento(evId, opts){
     salvar(); render();
     if(FECH_PDF_AUTO){ try{ baixarFechamentoPDF(f.id); }catch(e){ console.error(e); } }
     sincronizarBanco(true).then(function(ok){
+      if(FIN_VOLTAR){ var fv=FIN_VOLTAR; FIN_VOLTAR=null; abrirFinalizarMes(fv); }
       toast(ok? '🔒 Evento fechado e gravado no banco de dados' : '🔒 Evento fechado (salvo neste computador — o envio ao banco fica pendente)');
     });
   });
 }
+function quemSou(){ return (SB_USER && SB_USER.email) || 'sem login (neste aparelho)'; }
 function uuid(){ if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);}); }
 function chaveRessalva(r){ return chaveNome(r.nome)+'|'+(r.entrada?r.entrada.id:'-')+'|'+(r.saida?r.saida.id:'-'); }
@@ -1366,7 +1372,7 @@ function salvarAdendo(fid){
   var f=(STORE.fechamentos||[]).find(function(x){return x.id===fid;}); if(!f) return;
   var tipo=document.getElementById('adTipo').value, texto=(document.getElementById('adTexto').value||'').trim();
   if(!texto){ alert('Escreva o motivo/observação do adendo.'); return; }
-  var a={id:uuid(), fechamento_id:f.id, criado_em:new Date().toISOString(), criado_por:'Mirthes', tipo:tipo, texto:texto, dados:null, sync:'pendente'};
+  var a={id:uuid(), fechamento_id:f.id, criado_em:new Date().toISOString(), criado_por:quemSou(), tipo:tipo, texto:texto, dados:null, sync:'pendente'};
   if(tipo==='jornada'){
     var nome=(document.getElementById('adNome').value||'').trim();
     var de=document.getElementById('adDE').value, he=document.getElementById('adHE').value, ds=document.getElementById('adDS').value, hs=document.getElementById('adHS').value;
@@ -1473,7 +1479,7 @@ function renderBancoBase(){
       +'<button class="btn ghost sm" onclick="document.getElementById(\'upBackup\').click()">♻ Restaurar backup</button>'
       +'<input type="file" id="upBackup" accept=".json" style="display:none" onchange="restaurarBackup(this.files);this.value=\'\'">'
     +'</div></div>'
-    +(STORE.ultimaSync?'<div class="muted" style="font-size:11px;margin-top:6px">Última sincronização: '+fmtDT(STORE.ultimaSync)+'</div>':'')
+    +'<div class="muted" style="font-size:11px;margin-top:6px">'+(STORE.ultimaSync?'Última sincronização: '+fmtDT(STORE.ultimaSync):'')+textoRobo()+'</div>'
     +'<details style="margin-top:10px"'+(SB_STATUS==='ok'?'':' open')+'><summary style="cursor:pointer;font-weight:700;font-size:12.5px">Conexão com o Supabase (projeto WHATSAPP - ILED já configurado — só falta entrar)</summary>'
       +'<div class="grid2" style="margin-top:10px"><div>'
         +'<label class="fl">URL do projeto<input id="sbUrl" value="'+esc(cfg?cfg.url:'')+'" placeholder="https://xxxxxxxx.supabase.co"></label>'
@@ -1659,12 +1665,12 @@ function metaEstado(){ try{ return JSON.parse(localStorage.getItem('wa_estado_me
 function setMetaEstado(m){ try{ localStorage.setItem('wa_estado_meta', JSON.stringify(m)); }catch(e){} }
 function estadoParaBanco(){
   return { eventos:STORE.eventos, marcas:STORE.marcas, financeiro:STORE.financeiro, colaboradores:STORE.colaboradores,
-    agendas:STORE.agendas, apelidos:STORE.apelidos, horaBase:STORE.horaBase, visao:STORE.visao };
+    agendas:STORE.agendas, meses:STORE.meses||{}, apelidos:STORE.apelidos, horaBase:STORE.horaBase, visao:STORE.visao };
 }
 function aplicarEstado(d){
   APLICANDO_REMOTO=true;
   STORE.eventos=d.eventos||[]; STORE.marcas=d.marcas||[]; STORE.financeiro=[]; STORE.colaboradores=d.colaboradores||[];
-  STORE.agendas=d.agendas||{}; if(typeof d.apelidos==='string') STORE.apelidos=d.apelidos; if(d.horaBase) STORE.horaBase=d.horaBase; if(d.visao) STORE.visao=d.visao;
+  STORE.agendas=d.agendas||{}; STORE.meses=juntarMeses(STORE.meses, d.meses); if(typeof d.apelidos==='string') STORE.apelidos=d.apelidos; if(d.horaBase) STORE.horaBase=d.horaBase; if(d.visao) STORE.visao=d.visao;
   salvar(); APLICANDO_REMOTO=false;
 }
 // junta duas versões (quando os dois lados mudaram): mantém tudo dos dois; no mesmo item, vale o lado "preferido"
@@ -1672,8 +1678,10 @@ function mesclarEstado(pref, outro){
   function arr(a,b){ var m={}, out=[]; (a||[]).forEach(function(x){ m[x.id]=1; out.push(x); }); (b||[]).forEach(function(x){ if(!m[x.id]) out.push(x); }); return out; }
   var ag={}; Object.keys(outro.agendas||{}).forEach(function(k){ ag[k]=outro.agendas[k]; }); Object.keys(pref.agendas||{}).forEach(function(k){ ag[k]=pref.agendas[k]; });
   return { eventos:arr(pref.eventos,outro.eventos), marcas:arr(pref.marcas,outro.marcas), financeiro:arr(pref.financeiro,outro.financeiro),
-    colaboradores:arr(pref.colaboradores,outro.colaboradores), agendas:ag, apelidos:juntarLinhas(pref.apelidos,outro.apelidos), horaBase:pref.horaBase||outro.horaBase, visao:pref.visao||outro.visao };
+    colaboradores:arr(pref.colaboradores,outro.colaboradores), agendas:ag, meses:juntarMeses(pref.meses,outro.meses), apelidos:juntarLinhas(pref.apelidos,outro.apelidos), horaBase:pref.horaBase||outro.horaBase, visao:pref.visao||outro.visao };
 }
+// finalização de mês: vale sempre o registro mais recente (nunca se perde por causa de outro aparelho)
+function juntarMeses(a,b){ var o={}; [a||{},b||{}].forEach(function(x){ Object.keys(x).forEach(function(m){ if(!o[m] || String(x[m].em)>String(o[m].em)) o[m]=x[m]; }); }); return o; }
 function juntarLinhas(a,b){ var out=[], vist={}; (String(a||'')+'\n'+String(b||'')).split('\n').forEach(function(l){ var k=l.trim().toLowerCase(); if(k && !vist[k]){ vist[k]=1; out.push(l.trim()); } }); return out.join('\n'); }
 function estadoVazio(d){ return !d || (!(d.eventos||[]).length && !(d.colaboradores||[]).length && !Object.keys(d.agendas||{}).length); }
 
@@ -1733,7 +1741,7 @@ function atualizarSelo(){
   var el=document.getElementById('nuvem'); if(!el) return;
   var m=metaEstado(), t, cor;
   if(!SB_USER){ t='☁ entrar para salvar na nuvem'; cor='var(--amber)'; el.onclick=function(){ mostrarLogin(); }; }
-  else if(ESTADO_STATUS==='erro'){ t='⚠ sem conexão — salvo só neste aparelho'; cor='var(--amber)'; el.onclick=function(){ puxarEstado(); }; }
+  else if(ESTADO_STATUS==='erro'){ t='⚠ banco sem resposta — salvo só neste aparelho'; cor='var(--amber)'; el.onclick=function(){ puxarEstado().then(function(ok){ if(!ok) ajudaBancoParado(); }); }; }
   else if(ESTADO_STATUS==='salvando' || m.sujo){ t='☁ salvando…'; cor='var(--mut)'; el.onclick=null; }
   else { t='☁ salvo na nuvem · '+(SB_USER.email||''); cor='var(--grn)'; el.onclick=function(){ goTab('banco'); }; }
   el.textContent=t; el.style.color=cor; el.style.borderColor=cor;
@@ -1744,7 +1752,8 @@ function iniciarNuvem(){
   fecharLogin(); atualizarSelo(); pingBanco();
   puxarEstado().then(function(){ return sincronizarBanco(true); }).then(function(){ render(); atualizarSelo(); }).then(function(){ return iniciarPasta(); });
   // a cada 1 minuto confere se outro aparelho mudou algo (só quando não há nada pendente aqui)
-  setInterval(function(){ if(SB_USER && !metaEstado().sujo && !document.hidden) puxarEstado(); }, 60000);
+  setInterval(function(){ if(!SB_USER || document.hidden) return; if(!metaEstado().sujo) puxarEstado(); else if(ESTADO_STATUS==='erro') puxarEstado().then(function(ok){ if(ok) sincronizarBanco(true); }); }, 60000);
+  setInterval(pingBanco, 3600000); // enquanto o programa estiver aberto, toca o banco de hora em hora
   window.addEventListener('beforeunload', function(e){ if(metaEstado().sujo && SB_USER){ enviarEstado(false); } });
 }
 
@@ -1767,6 +1776,7 @@ function fecharLogin(){ var o=document.getElementById('loginOv'); if(o) o.remove
 function entrar(email, senha){
   var cl=sbCliente(); if(!cl){ alert('Não consegui carregar a conexão com o banco (sem internet?).'); return Promise.resolve(false); }
   return cl.auth.signInWithPassword({email:email, password:senha}).then(function(r){
+    if(r.error && /fetch|network|load failed/i.test(r.error.message||'')){ ajudaBancoParado(); return false; }
     if(r.error){ alert('Não consegui entrar: '+(r.error.message==='Invalid login credentials'?'e-mail ou senha incorretos.':r.error.message)); return false; }
     SB_USER=r.data.user; SB_STATUS='ok'; toast('✓ Conectado como '+SB_USER.email); iniciarNuvem(); return true;
   });
@@ -2324,8 +2334,10 @@ function toggleFoto(id){ var f=STORE.fotos.find(function(x){return x.id===id;});
 function editFotoNota(id,val){ var f=STORE.fotos.find(function(x){return x.id===id;}); if(f){ f.nota=val; } }
 function openLightbox(url){ document.getElementById('lightboxImg').src=url; document.getElementById('lightbox').className='overlay show'; }
 function closeLightbox(){ document.getElementById('lightbox').className='overlay'; }
+function linkExcluir(id){ return '<a href="#" class="muted" style="font-size:11px" onclick="event.stopPropagation();delEvento(\''+id+'\');return false">excluir conversa importada</a>'; }
 function delEvento(id){
-  if(!confirm('Excluir este evento e todos os dados dele (jornadas, financeiro, fotos)?'))return;
+  if(bloqueado(id)) return;
+  if(!confirm('Excluir a conversa importada de "'+nomeEvento(id)+'"?\n\nOs horários, validações e lançamentos à mão deste evento serão apagados. Dá para subir a conversa de novo depois.'))return;
   STORE.eventos=STORE.eventos.filter(function(e){return e.id!==id;});
   STORE.marcas=STORE.marcas.filter(function(r){return r.eventoId!==id;});
   STORE.financeiro=STORE.financeiro.filter(function(r){return r.eventoId!==id;});
@@ -2345,6 +2357,7 @@ function restaurarBackup(files){
     juntar(STORE.eventos, d.eventos); juntar(STORE.marcas, d.marcas); juntar(STORE.financeiro, d.financeiro); juntar(STORE.colaboradores, d.colaboradores);
     STORE.fechamentos=STORE.fechamentos||[]; juntar(STORE.fechamentos, (d.fechamentos||[]).map(function(x){ x.sync=x.sync||'pendente'; return x; }));
     STORE.agendas=STORE.agendas||{}; Object.keys(d.agendas||{}).forEach(function(m){ if(!STORE.agendas[m]) STORE.agendas[m]=d.agendas[m]; });
+    STORE.meses=juntarMeses(STORE.meses, d.meses);
     if(d.apelidos && (!STORE.apelidos || STORE.apelidos===APELIDOS_PADRAO)) STORE.apelidos=d.apelidos;
     salvar(); render();
     alert('Backup restaurado!\n\n+'+(STORE.eventos.length-antes.ev)+' evento(s)\n+'+(STORE.marcas.length-antes.mk)+' marcação(ões) de horário\n+'+(STORE.colaboradores.length-antes.c)+' colaborador(es)\n+'+(STORE.fechamentos.length-antes.f)+' fechamento(s)\n\nNada que já existia foi apagado ou alterado.');
@@ -2359,89 +2372,32 @@ function exportarBackup(){
 }
 function setFiltroEvento(v){ FILTRO_EV=v; render(); }
 function setDateFmt(v){ DATEFMT=v; }
-function goTab(t){ TAB=t; fecharExportar(); render(); }
+function goTab(t){ TAB=t; FIN_VOLTAR=null; fecharExportar(); render(); }
 
 /* ============ RENDER ============ */
 function nomeEvento(id){ var e=STORE.eventos.find(function(x){return x.id===id;}); return e?e.nome:'—'; }
 function filtrar(arr){ return FILTRO_EV==='todos' ? arr : arr.filter(function(r){return r.eventoId===FILTRO_EV;}); }
 
 function render(){
-  document.getElementById('tabs').innerHTML = ['agenda','importar','horarios','colaboradores','banco','dashboard'].map(function(t){
-    var labels={agenda:'📆 Agenda do mês',banco:'🗄 Banco de dados',dashboard:'Resumo',importar:'Importar',horarios:'Jornadas',colaboradores:'Colaboradores',financeiro:'Financeiro',fotos:'Comprovantes'};
+  document.getElementById('tabs').innerHTML = ['agenda','horarios','colaboradores','banco'].map(function(t){
+    var labels={agenda:'📆 Agenda do mês',banco:'🗄 Banco de dados',horarios:'Jornadas',colaboradores:'Colaboradores',financeiro:'Financeiro',fotos:'Comprovantes'};
     return '<button class="'+(TAB===t?'active':'')+'" onclick="goTab(\''+t+'\')">'+labels[t]+'</button>';
   }).join('');
 
   var sel=document.getElementById('evFiltro');
-  sel.innerHTML = '<option value="todos">Todos os eventos</option>'+STORE.eventos.map(function(e){
+  sel.innerHTML = '<option value="todos">Todos os eventos</option>'+eventosEmAndamento().map(function(e){
     return '<option value="'+e.id+'"'+(FILTRO_EV===e.id?' selected':'')+'>'+esc(e.nome)+'</option>';
   }).join('');
   if(FILTRO_EV!=='todos') sel.value=FILTRO_EV;
-  sel.style.display = (TAB==='agenda'||TAB==='banco'||TAB==='colaboradores'||TAB==='importar') ? 'none' : '';
+  sel.style.display = (TAB==='agenda'||TAB==='banco'||TAB==='colaboradores') ? 'none' : '';
 
   var m=document.getElementById('main');
   if(TAB==='agenda') m.innerHTML=renderAgenda();
   else if(TAB==='banco') m.innerHTML=renderBanco();
-  else if(TAB==='dashboard') m.innerHTML=renderDashboard();
-  else if(TAB==='importar') m.innerHTML=renderImportar();
   else if(TAB==='horarios') m.innerHTML=renderHorarios();
   else if(TAB==='colaboradores') m.innerHTML=renderColaboradores();
   else if(TAB==='financeiro') m.innerHTML=renderFinanceiro();
   else if(TAB==='fotos') m.innerHTML=renderFotosTab();
-}
-
-function renderDashboard(){
-  var jor=montarJornadas(filtrar(STORE.marcas)), fin=filtrar(STORE.financeiro), fot=filtrar(STORE.fotos);
-  var compl=jor.filter(function(r){return r.durMs!=null;});
-  var pessoas={}; jor.forEach(function(r){ pessoas[chaveNome(r.nome)]=true; });
-  var totalMs=compl.reduce(function(s,r){return s+r.durMs;},0);
-  var pend=jor.length-compl.length;
-  var pendFin = fin.filter(function(r){return r.status!=='Confirmado';});
-  var totalPend = pendFin.reduce(function(s,r){return s+r.valor;},0);
-  var fotosPend = fot.filter(function(f){return !f.marcado;}).length;
-  var h='<div class="kpis">'
-    +'<div class="card kpi hero"><div class="eye">Jornadas</div><div class="big">'+compl.length+'</div><div class="desc">'+Object.keys(pessoas).length+' pessoa(s) · '+(pend?'<b style="color:var(--amber)">'+pend+' pendente(s)</b>':'nenhuma pendente')+'</div></div>'
-    +'<div class="card kpi"><div class="eye">Horas trabalhadas</div><div class="big">'+fmtDuracao(totalMs)+'</div><div class="desc">soma das jornadas completas</div></div>'
-    +'<div class="card kpi"><div class="eye">Acima de 12h</div><div class="big">'+compl.filter(function(r){return r.durMs>12*3600000;}).length+'</div><div class="desc">jornadas em conferência</div></div>'
-    +'<div class="card kpi"><div class="eye">Eventos fechados</div><div class="big">'+(STORE.fechamentos||[]).length+'</div><div class="desc">no 🗄 Banco de dados</div></div>'
-    +'</div>';
-  if(!STORE.eventos.length){
-    h+='<div class="card empty">Nenhum evento importado ainda. Vá em <b style="color:var(--txt)">Importar</b> pra colar a conversa do primeiro grupo.</div>';
-  } else {
-    h+='<div class="card"><div class="section-title">Eventos importados</div><div class="tablewrap"><table><thead><tr><th>Evento</th><th>Jornadas</th><th>Pendentes</th><th>Pessoas</th><th>Horas</th><th></th></tr></thead><tbody>';
-    STORE.eventos.forEach(function(e){
-      var ej=montarJornadas(STORE.marcas.filter(function(r){return r.eventoId===e.id;}));
-      var ec=ej.filter(function(r){return r.durMs!=null;});
-      var ef=STORE.financeiro.filter(function(r){return r.eventoId===e.id;});
-      var pes={}; ej.forEach(function(r){pes[chaveNome(r.nome)]=true;});
-      h+='<tr><td>'+esc(e.nome)+'</td><td>'+ec.length+'</td><td>'+((ej.length-ec.length)?'<span class="badge pend">'+(ej.length-ec.length)+'</span>':'—')+'</td><td>'+Object.keys(pes).length+'</td><td>'+fmtDuracao(ec.reduce(function(s,r){return s+r.durMs;},0))+'</td>'
-        +'<td><button class="btn ghost sm" onclick="delEvento(\''+e.id+'\')">Excluir</button></td></tr>';
-    });
-    h+='</tbody></table></div></div>';
-  }
-  h+='<div class="foot-note">Ferramenta local — jornadas e financeiro ficam salvos só neste navegador (localStorage). As fotos ficam só na memória desta sessão. <a href="#" style="color:var(--mut)" onclick="exportarBackup();return false">Baixar backup (.json)</a></div>';
-  return h;
-}
-
-function renderImportar(){
-  return '<div class="card">'
-    +'<div class="section-title"><span class="step-num">1</span> Exporte a conversa do grupo</div>'
-    +'<div class="muted" style="font-size:12.5px;line-height:1.6;margin-bottom:16px">No grupo do evento, no celular: <b style="color:var(--txt)">⋮ → Mais → Exportar conversa</b>. Escolha <b style="color:var(--txt)">"Sem mídia"</b> (gera o <b>.txt</b>, mais leve). Também aceito .zip e .md.</div>'
-    +'<div class="section-title"><span class="step-num">2</span> Qual evento?</div>'
-    +'<div class="flex" style="margin-bottom:16px">'
-    +(function(){ var ag=agendaAtual(); if(!ag) return ''; return '<label class="fl" style="flex:1;min-width:260px;margin-bottom:0">Evento da agenda do mês<select id="impAgenda"><option value="">— escolha —</option>'+ag.eventos.filter(function(e){return e.nPessoas;}).map(function(e){return '<option value="'+ag.mes+'|'+e.key+'">'+esc(e.titulo)+' ('+fmtDia(e.inicio)+(e.fim!==e.inicio?'–'+fmtDia(e.fim):'')+')</option>';}).join('')+'</select></label>'; })()
-    +'<label class="fl" style="flex:1;min-width:220px;margin-bottom:0">'+(agendaAtual()?'…ou um nome (evento fora da planilha)':'Nome do evento')+'<input id="impNomeEvento" placeholder="Ex: Mart Minas — 16 a 19/11"></label>'
-    +'<label class="fl" style="margin-bottom:0">Formato da data<select onchange="setDateFmt(this.value)"><option value="auto"'+(DATEFMT==='auto'?' selected':'')+'>Automático (recomendado)</option><option value="br"'+(DATEFMT==='br'?' selected':'')+'>dd/mm (celular em português)</option><option value="us"'+(DATEFMT==='us'?' selected':'')+'>mm/dd (celular em inglês)</option></select></label>'
-    +'</div>'
-    +'<div class="section-title"><span class="step-num">3</span> Suba o(s) arquivo(s) exportado(s)</div>'
-    +'<div class="dropzone" onclick="document.getElementById(\'zipInput\').click()" id="dz">'
-    +'📎 Clique e escolha o(s) arquivo(s) — aceita .txt, .md e .zip (pode escolher mais de um de uma vez)'
-    +'<input type="file" id="zipInput" accept=".zip,.txt,.md" multiple onchange="onFilesPicked(this.files)">'
-    +'</div>'
-    +'<div id="zipNome" style="margin-top:8px;font-size:12px;color:var(--grn)"></div>'
-    +'<label class="fl" style="margin-top:16px">Ou cole o texto exportado direto aqui (opcional)<textarea id="impTexto" rows="6" placeholder="[16/11/26, 7:52:38 AM] Robson: Entrada&#10;Igor&#10;Felipe&#10;Tiago"></textarea></label>'
-    +'<div style="margin-top:18px"><button class="btn" onclick="processarImportacao()">Processar mensagens</button></div>'
-    +'<div class="foot-note">Palavras reconhecidas — <b>entrada:</b> Entrada, Chegada, Chegando, Check in · <b>saída:</b> Saída, Saindo, Check out. Os nomes podem vir na mesma mensagem (um por linha ou separados por vírgula) ou na mensagem seguinte. Se a pessoa escrever a hora ("Saída 14:15"), vale a hora escrita; se não, vale a hora em que a mensagem foi enviada.<br>Nada é enviado pra nenhum servidor — tudo é processado aqui mesmo no navegador.</div>'
-    +'</div>';
 }
 
 function fmtDuracao(ms, sep){
@@ -2562,9 +2518,39 @@ function copiarPontuais(){
   var l=pontuaisAtuais(); if(!l.length){ alert('Nenhuma linha marcada como pontual.'); return; }
   var evs={}; l.forEach(function(r){ evs[nomeEvento(r.eventoId)]=1; });
   var txt='*Dúvidas de horário — DP ILED*\n'+Object.keys(evs).join(' / ')+'\n\n'+l.map(linhaTextoPontual).join('\n\n')+'\n\nPode me confirmar? Obrigada!';
+  copiarTexto(txt);
+}
+function copiarTexto(txt){
   function ok(){ toast('📋 Texto copiado — é só colar no WhatsApp'); }
   if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, function(){ prompt('Copie o texto:', txt); });
   else prompt('Copie o texto:', txt);
+}
+/* ---- Cobrança pronta para o líder do evento ---- */
+function itensCobranca(evId, rows){
+  var hoje=isoDia(new Date()), agora=Date.now();
+  rows=ordenarPorDia(rows.filter(function(r){return r.eventoId===evId;}));
+  return { faltas: faltasEscala(evId, rows).filter(function(x){return !x.logistica && x.dia<hoje;}),
+    semSaida: rows.filter(function(r){ return r.entrada && !r.saida && agora-new Date(tsDe(r.entrada)).getTime()>16*3600000; }), // quem ainda pode estar trabalhando não entra
+    semEntrada: rows.filter(function(r){ return !r.entrada && r.saida; }),
+    duvidas: rows.filter(function(r){ return r.entrada && r.saida && r.rev && r.rev.st==='pontual' && !r.rev.resposta; }) };
+}
+function nCobranca(c){ return c.faltas.reduce(function(s,x){return s+x.nomes.length;},0)+c.semSaida.length+c.semEntrada.length+c.duvidas.length; }
+function botaoCobranca(evId, rows){ var n=nCobranca(itensCobranca(evId, rows)); return n?'<button class="btn ghost sm" title="Monta a mensagem para o líder com tudo o que falta neste evento" onclick="event.stopPropagation();abrirCobranca(\''+evId+'\')">📋 Cobrar líder ('+n+')</button>':''; }
+function textoCobranca(evId){
+  var c=itensCobranca(evId, montarJornadas(STORE.marcas.filter(function(m){return m.eventoId===evId;})));
+  function dia(d){ return diaSemana(d+'T12:00:00').slice(0,3).toLowerCase()+' '+fmtDia(d); }
+  function nota(r){ return r.rev && r.rev.st==='pontual' && r.rev.nota ? '\n   ❓ '+r.rev.nota : ''; }
+  var b=[];
+  if(c.faltas.length) b.push('*Escalados sem nenhum registro no grupo:*\n'+c.faltas.map(function(x){ return '• '+dia(x.dia)+(x.fase&&x.fase!=='—'?' ('+x.fase.toLowerCase()+')':'')+': '+x.nomes.join(', '); }).join('\n'));
+  if(c.semSaida.length) b.push('*Falta a saída:*\n'+c.semSaida.map(function(r){ return '• '+r.nome+': entrou '+dia(isoDia(tsDe(r.entrada)))+' às '+fmtHora(tsDe(r.entrada))+nota(r); }).join('\n'));
+  if(c.semEntrada.length) b.push('*Falta a entrada:*\n'+c.semEntrada.map(function(r){ return '• '+r.nome+': saiu '+dia(isoDia(tsDe(r.saida)))+' às '+fmtHora(tsDe(r.saida))+nota(r); }).join('\n'));
+  if(c.duvidas.length) b.push('*Dúvidas:*\n'+c.duvidas.map(linhaTextoPontual).join('\n'));
+  return 'Oi! Estou conferindo os horários do evento *'+nomeEvento(evId)+'* e faltaram alguns registros:\n\n'+b.join('\n\n')+'\n\nPode me confirmar os horários de entrada e saída? Se alguém não trabalhou no dia, me avise também. Obrigada!';
+}
+function abrirCobranca(evId){
+  var o=document.getElementById('cobOv'); if(o) o.remove();
+  document.body.insertAdjacentHTML('beforeend','<div class="modal" id="cobOv"><div class="card"><div class="section-title" style="font-size:16px">📋 Mensagem para o líder</div><textarea id="cobTxt" rows="16">'+esc(textoCobranca(evId))+'</textarea>'
+    +'<div class="flex" style="margin-top:12px"><button class="btn" onclick="copiarTexto(document.getElementById(\'cobTxt\').value);document.getElementById(\'cobOv\').remove()">Copiar para o WhatsApp</button><button class="btn ghost" onclick="document.getElementById(\'cobOv\').remove()">Voltar</button></div></div></div>');
 }
 function baixarPontuaisPDF(){
   var l=pontuaisAtuais(); if(!l.length){ alert('Nenhuma linha marcada como pontual.'); return; }
@@ -2634,7 +2620,7 @@ function renderPainelFechamento(todas){
       +(pronto ? '<span style="color:var(--grn);font-weight:700">✓ pronto para fechar</span>'+(nv?' ('+nv+' linha(s) OK ainda sem validar — serão validadas no fechamento)':'')
                : '<span style="color:var(--amber);font-weight:700">'+(av?av+' aviso(s) ⚠ ':'')+(pt?pt+' dúvida(s) ❓ ':'')+'— resolva, ou feche com observação</span>')
       +'</div></div>'
-      +'<button class="btn" '+(pronto?'':'style="background:#3a2a10;border:1px solid var(--amber);box-shadow:none"')+' onclick="fecharEvento(\''+id+'\')">🔒 Fechar evento'+(pronto?'':' com observação')+'</button></div>';
+      +'<div class="flex">'+linkExcluir(id)+botaoCobranca(id, rs)+'<button class="btn" '+(pronto?'':'style="background:#3a2a10;border:1px solid var(--amber);box-shadow:none"')+' onclick="fecharEvento(\''+id+'\')">🔒 Fechar evento'+(pronto?'':' com observação')+'</button></div></div>';
   });
   return h+'</div>';
 }
@@ -2675,7 +2661,7 @@ function renderHorarios(){
     +(acima?'<span class="badge dobra">'+acima+' acima de 12h</span>':'')
     +'</div></div>';
 
-  if(!todas.length) return h+'<div class="card empty">Nenhuma jornada ainda'+(verEv?'':' para este evento')+'. Importe uma conversa na aba Importar.</div>'+renderManual();
+  if(!todas.length) return h+'<div class="card empty">Nenhuma jornada ainda'+(verEv?'':' para este evento')+'. Suba as conversas na 📆 Agenda do mês.</div>'+(verEv?'':linkExcluir(FILTRO_EV))+renderManual();
 
   h+=renderPainelFechamento(todas);
   h+=renderPendentes(todas);
@@ -2986,7 +2972,7 @@ function gravarNaPasta(sub, nome, blob, mes){
     .catch(function(e){ console.warn('Pasta do PC: não gravou '+nome, e); return false; });
 }
 function dadosBackup(){
-  return {versao:5,geradoEm:new Date().toISOString(),eventos:STORE.eventos,marcas:STORE.marcas,financeiro:STORE.financeiro,colaboradores:STORE.colaboradores,agendas:STORE.agendas,fechamentos:STORE.fechamentos,apelidos:STORE.apelidos};
+  return {versao:5,geradoEm:new Date().toISOString(),eventos:STORE.eventos,marcas:STORE.marcas,financeiro:STORE.financeiro,colaboradores:STORE.colaboradores,agendas:STORE.agendas,meses:STORE.meses,fechamentos:STORE.fechamentos,apelidos:STORE.apelidos};
 }
 function fazerBackupPasta(manual){
   var ir = manual ? pastaPermissao(true) : Promise.resolve(PASTA_PERM==='granted');
@@ -3046,12 +3032,210 @@ function iniciarPasta(){
   return pastaIDB('get').then(function(h){ if(h){ PASTA=h; return checarBackupSemanal(); } }).then(function(){ if(TAB==='banco') render(); });
 }
 
+/* ============ SUBIR VÁRIAS CONVERSAS DE UMA VEZ ============ */
+var LOTE=null; // {mes, itens:[{nome, texto, file, msgs, marcas, ref, como}]}
+function abrirLote(){ LOTE={mes:AGENDA_MES, itens:[]}; desenharLote(); }
+function fecharLote(){ LOTE=null; var o=document.getElementById('loteOv'); if(o) o.remove(); }
+// "Conversa do WhatsApp com Feira Alfa (1).zip" → "Feira Alfa"
+function nomeGrupo(arq, msgs){
+  var n=String(arq).replace(/\.(zip|txt|md)$/i,'').replace(/\s*\(\d+\)\s*$/,'').replace(/_/g,' ').replace(/^\s*(conversa\s+d[oe]\s+whatsapp\s*(com|[-–])?|whatsapp\s+chat\s*(with|[-–])?)\s*/i,'').trim();
+  if(n && !/^chat$/i.test(n)) return n;
+  for(var i=0;i<Math.min(msgs.length,40);i++){ var m=/(?:criou|created|mudou|changed)[^"“]*gr(?:upo|oup)[^"“]*["“]([^"”]+)["”]/i.exec(msgs[i].text); if(m) return m[1].trim(); }
+  return n||String(arq);
+}
+var PAL_COMUM=/^(evento|eventos|iled|led|equipe|grupo|montagem|desmontagem|painel|show|feira|congresso|dia|dias|nov|dez|jan|com|dos|das|para)$/;
+function palavras(s){ return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\d[\d.,]*\s*m(2|²)?\b/g,' ').split(/[^a-z0-9]+/).filter(function(w){return w.length>=3;}); }
+function notaEvento(it, e, cad){
+  var kg=chaveEvento(it.grupo), ke=chaveEvento(e.nome.replace(/\d[\d.,]*\s*m(²|2)?.*$/i,'')), nome=0;
+  if(ke.length>=4 && kg.length>=4 && (kg.indexOf(ke)>=0 || ke.indexOf(kg)>=0)) nome=1;
+  else { var pg=palavras(it.grupo), tot=0, ac=0; palavras(e.nome).forEach(function(w){ var p=PAL_COMUM.test(w)?0.3:1; tot+=p; if(pg.indexOf(w)>=0) ac+=p; }); nome=tot?ac/tot:0; }
+  var dias={}; Object.keys(e.dias).forEach(function(d){dias[d]=1;});
+  var dm=0, pes={}, pm=0, esc1={}; Object.keys(escaladosSet(e)).forEach(function(id){ if(cad[id]) esc1[primeiroNome(cad[id].nome)]=1; });
+  it.marcas.forEach(function(m){ if(dias[isoDia(tsDe(m))]) dm++; pes[primeiroNome(m.nome)]=1; });
+  var lp=Object.keys(pes); lp.forEach(function(p){ if(esc1[p]) pm++; });
+  return {nome:nome, data:it.marcas.length?dm/it.marcas.length:0, gente:lp.length?pm/lp.length:0};
+}
+function sugerirEvento(it){
+  var ag=STORE.agendas[LOTE.mes], cad={}; STORE.colaboradores.forEach(function(c){cad[c.id]=c;});
+  it.ref=''; it.como='escolha';
+  var l=ag.eventos.filter(function(e){return !fechamentoDaAgenda(ag.mes,e.key);}).map(function(e){ var n=notaEvento(it,e,cad); return {e:e, n:n, t:n.nome*.5+n.data*.25+n.gente*.25}; }).sort(function(a,b){return b.t-a.t;});
+  var a=l[0], b=l[1]; if(!a) return;
+  var bate = a.n.nome>=.5 || (a.n.data>=.6 && a.n.gente>=.6);
+  if(!bate || (b && a.t-b.t<.08)) return;         // na dúvida não chuta: ela escolhe
+  it.ref=a.e.key; it.como = a.n.nome>=.5 && (a.n.data>=.5 || !it.marcas.length) ? 'certo' : 'confira';
+}
+function lerItemLote(it){
+  DICA_MES=LOTE.mes; it.msgs=parseConversa(it.texto); it.marcas=extrairMarcas(it.msgs,'lote'); it.grupo=nomeGrupo(it.nome, it.msgs); sugerirEvento(it);
+}
+function textoDoArquivo(f){
+  if(!/\.zip$/i.test(f.name)) return f.text();
+  return JSZip.loadAsync(f).then(function(z){ var t=null; z.forEach(function(p,e){ if(/\.(txt|md)$/i.test(p) && !/__MACOSX/.test(p)) t=e; }); return t?t.async('string'):''; });
+}
+function addLote(files){
+  var lista=[].slice.call(files||[]).filter(function(f){return /\.(zip|txt|md)$/i.test(f.name);}), L=LOTE; if(!lista.length) return;
+  Promise.all(lista.map(function(f){ return textoDoArquivo(f).then(function(t){ return {nome:f.name, texto:t, file:f}; }, function(){ return {nome:f.name, texto:'', file:f}; }); })).then(function(its){
+    if(LOTE!==L) return;
+    its.forEach(function(it){ if(L.itens.some(function(x){return x.nome===it.nome && x.texto===it.texto;})) return; lerItemLote(it); L.itens.push(it); });
+    desenharLote();
+  });
+}
+function addTextoLote(){ var t=(document.getElementById('loteTxt').value||'').trim(); if(!t) return; var it={nome:'Texto colado', texto:t}; lerItemLote(it); LOTE.itens.push(it); desenharLote(); }
+function setFmtLote(v){ DATEFMT=v; LOTE.itens.forEach(lerItemLote); desenharLote(); }
+function setRefLote(i,v){ LOTE.itens[i].ref=v; LOTE.itens[i].como=v?'ok':'escolha'; desenharLote(); }
+function desenharLote(){
+  var ag=STORE.agendas[LOTE.mes], its=LOTE.itens, ab=ag.eventos.filter(function(e){return !fechamentoDaAgenda(ag.mes,e.key);});
+  function ops(l,ref){ return l.map(function(e){ return '<option value="'+esc(e.key)+'"'+(ref===e.key?' selected':'')+'>'+esc(e.titulo)+' ('+fmtDia(e.inicio)+(e.fim!==e.inicio?'–'+fmtDia(e.fim):'')+')</option>'; }).join(''); }
+  var prontos=its.filter(function(i){return i.ref && i.msgs.length;}).length;
+  var h='<div class="card" style="max-width:820px"><div class="section-title" style="font-size:16px">📎 Subir conversas de '+nomeMesAno(LOTE.mes)+'</div>'
+    +'<div class="dropzone" onclick="document.getElementById(\'loteArq\').click()" ondragover="event.preventDefault();this.classList.add(\'over\')" ondragleave="this.classList.remove(\'over\')" ondrop="event.preventDefault();addLote(event.dataTransfer.files)">'+(its.length?'➕ Adicionar mais arquivos':'Arraste aqui todas as conversas do mês, ou clique para escolher (.zip, .txt ou .md)')+'</div>'
+    +'<input type="file" id="loteArq" accept=".zip,.txt,.md" multiple style="display:none" onchange="addLote(this.files)">';
+  its.forEach(function(it,i){
+    var d=it.marcas.map(function(m){return isoDia(tsDe(m));}).sort(), tem=it.ref&&it.ref!=='__novo'&&eventoDaAgenda(LOTE.mes,it.ref), st;
+    if(!it.msgs.length) st='<span class="pill p-warn">não é conversa do WhatsApp</span>';
+    else if(!it.ref) st='<span class="pill p-warn">escolha o evento</span>';
+    else st=it.como==='confira'?'<span class="pill p-warn">confira o evento</span>':'<span class="pill p-ok">✓</span>';
+    h+='<div class="agrow" style="cursor:default;flex-wrap:wrap"><div class="agmain"><div style="min-width:0"><div class="agnome">'+esc(it.grupo)+'</div><div class="muted" style="font-size:11.5px">'+it.marcas.length+' registro(s)'+(d.length?' · '+fmtDia(d[0])+(d[0]!==d[d.length-1]?' a '+fmtDia(d[d.length-1]):''):'')+(tem?' · atualiza a conversa que já está lá':'')+'</div></div></div>'
+      +'<div class="agside">'+st+(it.msgs.length?'<select style="max-width:300px" onchange="setRefLote('+i+',this.value)"><option value="">— escolha o evento —</option>'+ops(ab.filter(function(e){return e.nPessoas;}),it.ref)+'<optgroup label="Sem equipe na planilha">'+ops(ab.filter(function(e){return !e.nPessoas;}),it.ref)+'</optgroup><option value="__novo"'+(it.ref==='__novo'?' selected':'')+'>Evento fora da planilha</option></select>':'')
+      +'<button class="btn ghost sm" title="Tirar da lista" onclick="LOTE.itens.splice('+i+',1);desenharLote()">✕</button></div></div>';
+  });
+  h+='<details style="margin-top:12px"><summary class="muted" style="cursor:pointer;font-size:12px">Outras opções (colar texto, formato da data)</summary><div style="margin-top:10px">'
+      +'<textarea id="loteTxt" rows="4" placeholder="Cole aqui o texto da conversa"></textarea><div class="flex" style="margin-top:8px"><button class="btn ghost sm" onclick="addTextoLote()">Adicionar texto à lista</button>'
+      +'<select onchange="setFmtLote(this.value)">'+[['auto','Data: automático'],['br','Data: dd/mm'],['us','Data: mm/dd (celular em inglês)']].map(function(o){return '<option value="'+o[0]+'"'+(DATEFMT===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>'
+      +'<div class="muted" style="font-size:11px;margin-top:8px">Palavras reconhecidas: Entrada, Chegada, Chegando, Check in · Saída, Saindo, Check out.</div></div></details>'
+    +'<div class="flex" style="margin-top:14px"><button class="btn" '+(prontos?'':'disabled')+' onclick="importarLote()">Importar '+(prontos||'')+' conversa(s)</button><button class="btn ghost" onclick="fecharLote()">Cancelar</button>'+(its.length>prontos?'<span class="muted" style="font-size:11.5px">'+(its.length-prontos)+' sem evento não será(ão) importada(s)</span>':'')+'</div></div>';
+  var o=document.getElementById('loteOv'); if(!o){ o=document.createElement('div'); o.className='modal'; o.id='loteOv'; document.body.appendChild(o); }
+  o.innerHTML=h;
+}
+function importarLote(){
+  var mes=LOTE.mes, ag=STORE.agendas[mes], grupos={}, res=[];
+  LOTE.itens.forEach(function(it){ if(!it.ref || !it.msgs.length) return; var k=it.ref==='__novo'?'n|'+it.grupo:it.ref; (grupos[k]=grupos[k]||{ref:it.ref, nome:it.grupo, its:[]}).its.push(it); });
+  Object.keys(grupos).forEach(function(k){
+    var g=grupos[k], e=g.ref==='__novo'?null:ag.eventos.find(function(x){return x.key===g.ref;}), ref=e?mes+'|'+e.key:null, ev=e?eventoDaAgenda(mes,e.key):null, nome=ev?ev.nome:(e?e.titulo:g.nome);
+    var msgs=[].concat.apply([], g.its.map(function(i){return i.msgs;})); // duas conversas no mesmo evento entram juntas
+    importarConversa(nome, '', [], ref, ev?ev.id:null, {msgs:msgs, fim:function(r){ res.push(r); }});
+    g.its.forEach(function(i){ if(i.file) gravarNaPasta('conversa', nome+' - '+i.file.name, i.file, mes); });
+  });
+  FILTRO_EV='todos'; TAB='agenda'; AG_FILTRO='todos'; salvar(); render(); LOTE=null;
+  var pend=res.reduce(function(s,r){return s+r.pend;},0);
+  document.getElementById('loteOv').innerHTML='<div class="card"><div class="section-title" style="font-size:16px">✅ '+res.length+' evento(s) importado(s)</div>'
+    +res.map(function(r){ return '<div class="agrow" style="cursor:default"><div class="agmain"><div style="min-width:0"><div class="agnome">'+esc(r.nome)+'</div><div class="muted" style="font-size:11.5px">'+r.n+' jornada(s)'+(r.fora?' · 🔒 '+r.fora+' registro(s) já fechados no mês anterior ficaram de fora':'')+'</div></div></div><div class="agside"><span class="pill '+(r.pend||!r.n?'p-warn':'p-ok')+'">'+(!r.n?'nenhum horário':(r.pend?r.pend+' a conferir':'✓ tudo certo'))+'</span><button class="btn ghost sm" onclick="fecharLote();FILTRO_EV=\''+r.id+'\';goTab(\'horarios\')">Conferir</button></div></div>'; }).join('')
+    +'<div class="flex" style="margin-top:14px"><button class="btn" onclick="fecharLote()">Voltar para a Agenda</button></div></div>';
+}
+
+/* ============ FINALIZAÇÃO DO MÊS ============ */
+var FIN_VOLTAR=null;
+function nomeMesAno(m){ return MESES_NOME[+m.slice(5,7)-1]+'/'+m.slice(0,4); }
+function mesSeguinte(m){ var y=+m.slice(0,4), mo=+m.slice(5,7)+1; if(mo>12){mo=1;y++;} return y+'-'+pad2(mo); }
+function mesFinalizado(m){ var x=(STORE.meses||{})[m]; return x && x.st==='finalizado' ? x : null; }
+function avisoMesFinalizado(m){ alert('🔒 '+nomeMesAno(m)+' já foi finalizado e não recebe planilha nem conversa.\n\nPara incluir algo num evento, use "➕ Adendo" no Banco de dados. Se faltou um evento inteiro, abra '+nomeMesAno(m)+' na Agenda e clique em "reabrir".'); }
+// evento avulso só pode ser ligado a um mês em que ele teve registro
+function podeSerDoMes(evId, mes){ var ms=STORE.marcas.filter(function(k){return k.eventoId===evId;}); return !ms.length || ms.some(function(k){return isoDia(tsDe(k)).slice(0,7)===mes;}); }
+function corteMesAnterior(ref){
+  if(!ref) return null; var p=ref.split('|'), r=null;
+  (STORE.fechamentos||[]).forEach(function(f){
+    var q=(f.evento_ref||'').split('|'); if(q[1]!==p[1] || !(q[0]<p[0])) return;
+    var ate = f.tipo==='sem_conversa' ? new Date(f.fim+'T23:59:59').getTime() : Math.max.apply(null, [0].concat((f.jornadas||[]).map(function(j){ return new Date(j.saida||j.entrada).getTime()||0; })));
+    if(ate && (!r || ate>r.ate)) r={ate:ate, mes:f.mes};
+  });
+  return r;
+}
+function eventosEmAndamento(){ return STORE.eventos.filter(function(e){ var f=fechamentoDoEvento(e.id); return !(f && mesFinalizado(f.mes)); }); }
+function barraMeses(meses){
+  var prox=mesSeguinte(meses[meses.length-1]);
+  return '<div class="flex" style="gap:6px;margin-bottom:12px">'+meses.map(function(m){ return '<button class="btn ghost sm'+(m===AGENDA_MES?' active':'')+'" onclick="AGENDA_MES=\''+m+'\';AG_EXP=null;AG_FILTRO=\'todos\';render()">'+(mesFinalizado(m)?'✅ ':'📂 ')+fmtMesCurto(m)+'</button>'; }).join('')
+    +'<button class="btn '+(mesFinalizado(meses[meses.length-1])?'':'ghost ')+'sm" title="Escolha a planilha (.xlsx) do mês, baixada do Drive" onclick="document.getElementById(\'upPlan\').click()">➕ Abrir '+MESES_NOME[+prox.slice(5)-1]+'</button></div>';
+}
+function pendenciasMes(mes){
+  var ag=STORE.agendas[mes], afazer=[], conf=[], vistos={};
+  ag.eventos.forEach(function(e){
+    var s=situacaoEvento(ag,e); if(s.ev) vistos[s.ev.id]=1;
+    if(s.st==='conferencia' && !s.jor.length){ if(e.nPessoas) afazer.push(e); } // conversa sem nenhum horário
+    else if(s.st==='conferencia') conf.push({id:s.ev.id, nome:e.titulo, n:s.jor.length, pend:s.pend});
+    else if(s.st==='afazer' && e.nPessoas) afazer.push(e);
+  });
+  // conversas importadas fora da planilha (ou cujo evento saiu dela) também contam
+  STORE.eventos.forEach(function(ev){
+    if(vistos[ev.id] || fechamentoDoEvento(ev.id)) return;
+    var jor=ordenarPorDia(montarJornadas(STORE.marcas.filter(function(m){return m.eventoId===ev.id;})));
+    if(jor.length && mesCompetencia(ev,jor)===mes) conf.push({id:ev.id, nome:ev.nome, n:jor.length, pend:jor.filter(function(r){return r.alertas.length || (r.rev&&r.rev.st==='pontual');}).length});
+  });
+  return {afazer:afazer, conf:conf};
+}
+function fecharFinalizar(){ var o=document.getElementById('finOv'); if(o) o.remove(); }
+function abrirFinalizarMes(mes){
+  fecharFinalizar(); if(!STORE.agendas[mes] || mesFinalizado(mes)) return;
+  var P=pendenciasMes(mes), D=dadosMes(mes), nome=MESES_NOME[+mes.slice(5)-1];
+  function linha(t,sub,bt){ return '<div class="agrow" style="cursor:default"><div class="agmain"><div style="min-width:0"><div class="agnome">'+esc(t)+'</div><div class="muted" style="font-size:11.5px">'+sub+'</div></div></div><div class="agside">'+bt+'</div></div>'; }
+  var h='<div class="modal" id="finOv"><div class="card" style="max-width:680px">'
+    +'<div class="section-title" style="font-size:16px">✅ Finalizar '+nomeMesAno(mes)+'</div>'
+    +'<div class="muted" style="font-size:12.5px;margin-bottom:14px"><b style="color:var(--grn)">'+D.fs.length+' evento(s) fechado(s)</b> · '+D.pessoas+' pessoa(s) · '+fmtDuracao(D.min*60000)+'</div>';
+  if(P.conf.length){
+    h+='<div style="font-weight:800;font-size:12.5px;margin-bottom:4px;color:var(--amber)">⚠ Falta fechar ('+P.conf.length+') — têm horários importados, então feche um por um</div>'
+      +P.conf.map(function(c){ return linha(c.nome, c.n+' jornada(s)'+(c.pend?' · '+c.pend+' a conferir':' · pronto para fechar'),
+        '<button class="btn ghost sm" onclick="fecharFinalizar();FILTRO_EV=\''+c.id+'\';goTab(\'horarios\')">Conferir</button><button class="btn sm" onclick="fecharFinalizar();FIN_VOLTAR=\''+mes+'\';fecharEvento(\''+c.id+'\')">🔒 Fechar</button>'); }).join('');
+  }
+  if(P.afazer.length){
+    h+='<div style="font-weight:800;font-size:12.5px;margin:14px 0 4px">📋 Sem conversa importada ('+P.afazer.length+') — serão fechados só com a escala, sem horas</div>'
+      +P.afazer.map(function(e){ return linha(e.titulo, fmtDia(e.inicio)+(e.fim!==e.inicio?' – '+fmtDia(e.fim):'')+' · 👥 '+e.nPessoas,
+        '<input data-fin="'+esc(e.key)+'" placeholder="Observação só deste (opcional)" style="width:210px"><button class="btn ghost sm" title="Subir a conversa do grupo" onclick="fecharFinalizar();AGENDA_MES=\''+mes+'\';subirConversaAgenda(\''+e.key+'\')">📎</button>'); }).join('')
+      +'<label class="fl" style="margin-top:12px">Observação para os demais <span style="color:var(--red)">*</span><input id="finObs" value="Fechado na finalização do mês, sem controle de horário pelo grupo."></label>';
+  }
+  if(!P.conf.length && !P.afazer.length) h+='<div style="font-size:13px;margin-bottom:14px">🎉 Todos os eventos estão fechados. É só finalizar.</div>';
+  h+='<div class="flex" style="margin-top:12px"><button class="btn" '+(P.conf.length?'disabled':'')+' onclick="confirmarFinalizarMes(\''+mes+'\')">✅ Finalizar '+nome+'</button><button class="btn ghost" onclick="fecharFinalizar()">Voltar</button>'
+    +(P.conf.length?'<span class="muted" style="font-size:11.5px">libera quando os eventos com horário estiverem fechados</span>':'')+'</div></div></div>';
+  document.body.insertAdjacentHTML('beforeend', h);
+}
+function confirmarFinalizarMes(mes){
+  var P=pendenciasMes(mes), ag=STORE.agendas[mes]; if(P.conf.length){ abrirFinalizarMes(mes); return; }
+  var geral=P.afazer.length ? (document.getElementById('finObs').value||'').trim() : '', obs={};
+  [].slice.call(document.querySelectorAll('#finOv [data-fin]')).forEach(function(i){ obs[i.getAttribute('data-fin')]=i.value.trim(); });
+  if(P.afazer.some(function(e){ return (obs[e.key]||geral).length<3; })){ alert('Escreva a observação do fechamento.'); return; }
+  if(!confirm('Finalizar '+nomeMesAno(mes)+'?\n\n'+(P.afazer.length?'• '+P.afazer.length+' evento(s) serão fechados SEM HORAS. Isso não pode ser desfeito (depois, só com adendo).\n':'')+'• O mês fica travado: não recebe mais planilha nem conversa.')) return;
+  fecharFinalizar();
+  P.afazer.reduce(function(pr,e){ return pr.then(function(){ return fechamentoDaAgenda(mes,e.key) ? null : criarFechamentoSemConversa(ag, e, obs[e.key]||geral); }); }, Promise.resolve()).then(function(){
+    var D=dadosMes(mes), ant=(STORE.meses||{})[mes], em=new Date().toISOString();
+    STORE.meses=STORE.meses||{};
+    STORE.meses[mes]={st:'finalizado', em:em, por:quemSou(), eventos:D.fs.length, pessoas:D.pessoas, minutos:D.min, hist:((ant&&ant.hist)||[]).concat([{st:'finalizado', em:em}])};
+    FILTRO_EV='todos'; AGENDA_MES=mes; TAB='agenda'; salvar(); render();
+    if(PASTA && PASTA_PERM==='granted') fazerBackupPasta(false);
+    return sincronizarBanco(true);
+  }).then(function(ok){ toast('✅ '+nomeMesAno(mes)+' finalizado'+(ok?' e gravado no banco':' (envio ao banco pendente)')+'. Agora é só abrir '+nomeMesAno(mesSeguinte(mes))+'.'); });
+}
+function reabrirMes(mes){
+  var m=prompt('Reabrir '+nomeMesAno(mes)+'?\n\nOs eventos já fechados continuam travados. Serve para incluir um evento que faltou.\n\nMotivo:'); if(m==null) return;
+  if(m.trim().length<3){ alert('Escreva o motivo para reabrir.'); return; }
+  var x=STORE.meses[mes], em=new Date().toISOString();
+  STORE.meses[mes]={st:'reaberto', em:em, hist:(x.hist||[]).concat([{st:'reaberto', em:em, motivo:m.trim()}])}; salvar(); render();
+}
+
+/* ============ VIGIA: banco sempre acordado ============ */
+var ROBO=null, REPO_API='https://api.github.com/repos/DPiled/WHATSAPP-EVENTOS', ROBO_URL='https://github.com/DPiled/WHATSAPP-EVENTOS/actions/workflows/manter-supabase-acordado.yml';
+function ajudaBancoParado(){ alert('O banco de dados não respondeu.\n\n1. Confira a internet.\n2. Se a internet estiver boa, o Supabase pode ter pausado o banco: entre em supabase.com/dashboard com o seu e-mail pessoal, abra o projeto "WHATSAPP - ILED" e clique em Resume/Restore project. Leva alguns minutos.\n\nO que você fizer enquanto isso fica salvo neste aparelho e sobe sozinho quando o banco voltar.'); }
+function verificarRobo(){
+  if(!window.fetch) return;
+  function j(u){ return fetch(u).then(function(r){ if(!r.ok) throw 0; return r.json(); }); }
+  Promise.all([j(REPO_API+'/actions/workflows/manter-supabase-acordado.yml/runs?per_page=1&status=completed'), j(REPO_API)]).then(function(r){
+    var u=(r[0].workflow_runs||[])[0]; ROBO={em:u?u.created_at:null, ok:!!u && u.conclusion==='success', push:r[1].pushed_at};
+    if(!document.querySelector('.modal') && (TAB==='agenda'||TAB==='banco') && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')) render();
+  }).catch(function(){});
+}
+function diasDe(d){ return d ? (Date.now()-new Date(d).getTime())/86400000 : 999; }
+function textoRobo(){ return ROBO ? ' · 🤖 Robô que mantém o banco acordado: '+(ROBO.ok && diasDe(ROBO.em)<2 ? '<b style="color:var(--grn)">funcionando</b>' : '<b style="color:var(--amber)">verificar</b>')+' (última vez '+(ROBO.em?fmtDT(ROBO.em):'nunca')+')' : ''; }
+function avisoBanco(){
+  if(!ROBO) return ''; var t='';
+  if(diasDe(ROBO.em)>=2) t='O robô que mantém o banco acordado está parado. <a href="'+ROBO_URL+'" target="_blank" rel="noopener" style="color:var(--txt)">Abrir no GitHub</a> e clicar em "Enable workflow" / "Run workflow".';
+  else if(!ROBO.ok) t='O robô não conseguiu falar com o banco na última tentativa ('+fmtDT(ROBO.em)+'). <a href="'+ROBO_URL+'" target="_blank" rel="noopener" style="color:var(--txt)">Ver no GitHub</a>';
+  else if(diasDe(ROBO.push)>50) t='Faz '+Math.floor(diasDe(ROBO.push))+' dias que o GitHub não recebe arquivo. Suba o index.html de novo esta semana para o robô não ser desligado (limite: 60 dias).';
+  return t ? '<div class="card" style="padding:10px 14px;border-left:3px solid var(--amber);font-size:12.5px">⚠ '+t+'</div>' : '';
+}
+
 /* ============ BOOT ============ */
 document.getElementById('logoTopo').src=ILED_LOGO_APP;
 carregar();
 render();
 // ao abrir: tenta enviar pendências e trazer o que está no banco (sem alertas)
 setTimeout(function(){
+  verificarRobo();
   if(!window.supabase){ atualizarSelo(); return; }
   verificarSessao().then(function(u){
     if(u){ SB_STATUS='ok'; iniciarNuvem(); }
